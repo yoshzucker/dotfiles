@@ -81,6 +81,7 @@ All package lists live under `pkg/` (intentionally **outside** `config/`, so the
 ## Platform Notes
 
 - **macOS**: Homebrew + emacs-plus (the `emacs-plus-app` cask installs Emacs.app into /Applications).
+- **macOS lid**: `etc/lid-awake/install.sh` installs a root LaunchDaemon that keeps a MacBook awake with the lid closed while on AC power, and sleeps it as soon as it is unplugged with the lid closed. Bootstrap does not run it: it needs sudo, and the binary is copied to a root-owned path rather than linked, since a root daemon must not run a file the user can write. `install.sh uninstall` removes it. Log: `/var/log/lid-awake.log`.
 - **Windows**: Scoop (extras bucket included). Symlink support requires **Developer Mode** enabled (Settings → Update & Security → For developers) or running PowerShell as Administrator. First run after Scoop install usually requires terminal restart.
 - **Emacs**: The `emacs.d/` tree in the repo is linked under `~/.emacs.d` by bootstrap.
 
