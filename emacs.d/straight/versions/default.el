@@ -33,7 +33,7 @@
  ("migemo" . "c0d84b4092ddade01110ba875559bfd454862ac2")
  ("no-littering" . "f665d72a21b2851060625d29a9ddb622dbec9c27")
  ("orderless" . "e271a8ec938929b726331236cf56d1c44571122e")
- ("org-calsync" . "a4bbbd4c6727a4427b57ac4d2da7657103c38711")
+ ("org-calsync" . "2abb99b3386fb59d86a5a9aafde0f7cea4af28ff")
  ("org-convect" . "af4843688aface7ca2e6a573f82f19efcd89c92c")
  ("org-dayflow" . "265717672fdfe267d68a7c6d62599908b400522f")
  ("org-dock" . "a31dcf0003e43d398d6338fee5f6be228ef921c6")
