@@ -39,7 +39,7 @@
  ("org-dock" . "a31dcf0003e43d398d6338fee5f6be228ef921c6")
  ("org-foresight" . "c28ebbeb0a6062e96dad3d40ac5e5b63ee3d5b1b")
  ("org-item-tags" . "89fdae751f8c01418c167f82c150fb11cac70492")
- ("org-moor" . "ecdeb0916421a4bf08064672b15c42111c9d1b9b")
+ ("org-moor" . "b23b1896c89fbbe130f37b66afc2960eed4690d1")
  ("org-roam" . "903bd4ec56d29247990d005ed9052c201e18b812")
  ("org-timeblock" . "e61e5734b49f933ed178029f804a0499f3308e1e")
  ("org-truss" . "c9c20b435e750ac0bb091af6fc38108f33473912")

@@ -1602,8 +1602,10 @@ in advance."
   ;; the heading back and puts the windows back.  `i' here does the same
   ;; from a copy opened by following a link.  `o', on a heading, opens a
   ;; source's copy, `C-u' its origin.  `t' gives a source another title,
-  ;; since its record is out of the way.  `x' lists the copies largest
-  ;; first, to choose which to let go.
+  ;; since its record is out of the way, and `r' renames its copy -- a
+  ;; download a second time named with " (1)" by Windows, the number
+  ;; offered away.  `x' lists the copies largest first, to choose which
+  ;; to let go.
   ;;
   ;; `k', on a heading (or above the first, for the whole file), keeps
   ;; the copies its sources are still without -- what an agent took and
@@ -1647,6 +1649,7 @@ in advance."
          "O" #'org-moor-open-origin
          "y" #'org-moor-clip-origin
          "t" #'org-moor-set-title
+         "r" #'org-moor-rename-replica
          "x" #'org-moor-prune
          "k" #'org-moor-keep-replica
          "a" #'org-moor-awaiting
@@ -1667,6 +1670,7 @@ in advance."
          "O" "open origin"
          "y" "clip origin"
          "t" "retitle source"
+         "r" "rename copy"
          "x" "prune copies"
          "k" "keep missing copies"
          "a" "copies to save"
@@ -1695,6 +1699,10 @@ in advance."
       (apply fn files args)))
   (advice-add 'server-visit-files :around #'my/org-protocol-on-demand)
   :config
+  ;; A source taken by its file's name keeps the extension in its title,
+  ;; so that a link says what kind of file it opens.
+  (setq org-moor-title-with-extension t)
+
   ;; Moved from where things pile up -- taking a file there is tidying it,
   ;; and a copy left behind is the backlog this is for -- and copied from
   ;; anywhere else, where the file is in somebody's place for it.  Not a
