@@ -620,31 +620,25 @@ which stores the entry without asking when HOW is `time' or `state'."
         org-agenda-show-inherited-tags t
         org-tags-sort-function #'string<)
   
-  (defun my/org-inherited-no-file-tags ()
-    "Remove file-level tags from inherited tag list."
-    (let ((tags (org-entry-get nil "ALLTAGS" 'selective))
-          (ltags (org-entry-get nil "TAGS")))
-      (mapc (lambda (tag)
-              (setq tags
-                    (replace-regexp-in-string (concat tag ":") "" tags)))
-            (append org-file-tags (when ltags (split-string ltags ":" t))))
-      (unless (string= ":" tags) tags)))
-  
-  (defun my/org-archive-subtree-low-level (f &rest args)
-    "Archive to outline node instead of flat list."
-    (let ((tags (my/org-inherited-no-file-tags))
-          (org-archive-location
+  ;; Archive
+  ;;
+  ;; An archived entry carries the tags it inherited, on itself, so that it
+  ;; still reads as it did in the agenda once it is out of its parent.
+  (setq org-archive-subtree-add-inherited-tags t)
+
+  (defun my/org-archive-under-top-heading (f &rest args)
+    "Archive a nested entry under a heading named after its top-level ancestor.
+
+A top-level entry goes where `org-archive-location' says.  F and ARGS are
+`org-archive-subtree' and its arguments."
+    (let ((org-archive-location
            (if (> (org-outline-level) 1)
                (concat (car (split-string org-archive-location "::"))
                        "::* " (car (org-get-outline-path)))
              org-archive-location)))
-      (apply f args)
-      (with-current-buffer (find-file-noselect (org-extract-archive-file))
-        (save-excursion
-          (while (org-up-heading-safe))
-          (org-set-tags-to tags)))))
-  
-  (advice-add 'org-archive-subtree :around #'my/org-archive-subtree-low-level)
+      (apply f args)))
+
+  (advice-add 'org-archive-subtree :around #'my/org-archive-under-top-heading)
 
   ;; Property
   ;;
