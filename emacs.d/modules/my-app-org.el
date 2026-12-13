@@ -1704,8 +1704,7 @@ in advance."
   ;; already somewhere other than this machine.  C-u C-u C-c m f turns the
   ;; choice round for one file.
   (setq org-moor-move-directories (list "~/Downloads/" "~/Desktop/")
-        org-moor-directory-roots (list "~/Documents/project/"
-                                       "~/Documents/reference/")
+        org-moor-directory-roots (list "~/Documents/")
         org-moor-files-function #'my/org-moor-files)
 
   ;; The list of replicas awaited and the prune list are tabulated lists,

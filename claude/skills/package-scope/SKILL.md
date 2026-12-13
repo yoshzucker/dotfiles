@@ -23,7 +23,7 @@ repository, which is allowed to be about one person.
 |---|---|
 | A *mechanism*: a defcustom, a hook, a function variable | The *value* put into it |
 | "Open with the OS default application, or `pkg-open-function` if set" | `(setq pkg-open-function #'my/open-file)` |
-| "Directories to look in when a path has gone" | `("~/Documents/project/" "~/Downloads/")` |
+| "Directories to look in when a path has gone" | `("~/Documents/" "~/Downloads/")` |
 | Why a login item, not a subprocess | Which of my machines runs it all day |
 | "From a launcher, a hotkey, or anything that runs a command" | "From the launcher I keep in the menu bar" |
 | The integration a feature actually needs to name (PostgreSQL, the system clipboard, org-mode) | A product that merely happens to be on my desk (a note-taking app, a launcher) |
