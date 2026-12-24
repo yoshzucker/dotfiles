@@ -21,6 +21,7 @@
                 ;; Definitions only: the settings that use these names
                 ;; want packages a bare Emacs does not have.
                 (concat "\\`(def[a-z]+ \\(?:my/org-private-[a-z-]+"
+                        "\\|my/org-file-p\\|my/org-files-under"
                         "\\|my/org-agenda-exclude-regexps"
                         "\\|my/org-agenda-file-excluded-p\\|my/org-moor-files"
                         "\\|my/consult-org-headings-all\\) "))
@@ -44,7 +45,7 @@ It holds `public.org' and, under the private directory, `kept.org'."
 
 (ert-deftest my-app-org-private-test-the-definitions-were-read ()
   "A renamed definition must not leave these tests passing on nothing."
-  (should (>= my-app-org-private-test--loaded 6)))
+  (should (>= my-app-org-private-test--loaded 8)))
 
 (ert-deftest my-app-org-private-test-any-name-of-the-file-is-private ()
   "Abbreviated and expanded names of one file get the same answer."

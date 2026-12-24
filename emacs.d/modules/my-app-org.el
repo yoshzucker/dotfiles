@@ -119,6 +119,44 @@ abbreviated, expanded or true name of the same file all match."
   (and file org-directory
        (string-match-p (my/org-private-regexp) file)))
 
+;; What is Org is told by the name, or by the first line.  Claude Desktop on
+;; Windows does not read .org files, so there a note is sometimes kept as
+;; .txt with `-*- mode: org -*-' on its first line.  Emacs opens such a file
+;; in Org by itself; what has to be told is everything that lists files by
+;; extension, and all of that asks here, so that none of them disagree.  A
+;; .txt without the line stays plain text.
+(defun my/org-file-p (file)
+  "Non-nil when FILE is Org by its name, or a .txt that says so.
+A .txt says so with `-*- mode: org -*-' or `-*- org -*-' on its first
+line.  Their archives, .org_archive and .txt_archive, go by the same rule."
+  (let ((case-fold-search t))
+    (cond
+     ((string-match-p "\\.org\\(?:_archive\\)?\\'" file) t)
+     ((and (string-match-p "\\.txt\\(?:_archive\\)?\\'" file)
+           (file-regular-p file)
+           (file-readable-p file))
+      (with-temp-buffer
+        ;; The first line only, as bytes: the cookie is ASCII whatever the
+        ;; file is encoded in.
+        (insert-file-contents-literally file nil 0 1024)
+        (goto-char (point-min))
+        (re-search-forward
+         (concat "-\\*-[ \t]*\\(?:\\(?:.*;[ \t]*\\)?mode:[ \t]*\\)?org"
+                 "[ \t]*\\(?:;.*\\)?-\\*-")
+         (line-end-position) t))))))
+
+(defun my/org-files-under (dir &optional predicate archivep)
+  "List the Org files under DIR, as `my/org-file-p' has it.
+PREDICATE is asked about each directory, and nil keeps out of it.  With
+ARCHIVEP, archive files are listed as well."
+  (seq-filter #'my/org-file-p
+              (directory-files-recursively
+               dir
+               (if archivep
+                   "\\.\\(?:org\\|txt\\)\\(?:_archive\\)?\\'"
+                 "\\.\\(?:org\\|txt\\)\\'")
+               nil predicate)))
+
 (use-package org
   ;; The Org Emacs ships, a release, rather than a clone of Org's development
   ;; branch: it changes when Emacs is upgraded and at no other time.
@@ -156,7 +194,7 @@ abbreviated, expanded or true name of the same file all match."
   ;; Corpus heading nav: jump to any heading under `org-directory'.
   (defun my/consult-org-headings-all (&optional archivep)
     "Consult all headings under `org-directory` (archives directory excluded).
-With-current-buffer prefix argument INCLUDE-ARCHIVE (C-u), also include .org_archive files.
+With-current-buffer prefix argument INCLUDE-ARCHIVE (C-u), also include archive files.
 Private notes are never offered (see `my/org-private-directory')."
     (interactive "P")
     (unless (and org-directory (file-directory-p org-directory))
@@ -165,15 +203,13 @@ Private notes are never offered (see `my/org-private-directory')."
     ;; The directory is given without its trailing slash, so it is made a
     ;; directory name before matching: "/archive/" never matched it bare.
     ;; memex/sources/ is org-moor's sources, whose Org files are records.
-    (let* ((ext (if archivep "\\.org\\(_archive\\)?$" "\\.org$"))
-           (files (directory-files-recursively
-                   org-directory
-                   ext
-                   nil
-                   (lambda (d)
-                     (let ((d (file-name-as-directory d)))
-                       (not (or (string-match-p "/\\(?:archive\\|sources\\)/" d)
-                                (my/org-private-file-p d))))))))
+    (let ((files (my/org-files-under
+                  org-directory
+                  (lambda (d)
+                    (let ((d (file-name-as-directory d)))
+                      (not (or (string-match-p "/\\(?:archive\\|sources\\)/" d)
+                               (my/org-private-file-p d)))))
+                  archivep)))
       (consult-org-heading nil files)))
 
   ;; The keys that reach Org from outside it.  Bound before it loads, to the
@@ -256,7 +292,7 @@ Private notes are never offered (see `my/org-private-directory')."
   ;; Agenda-file discovery also lives in `:init' so it is available at startup.
   ;; These helpers depend only on `org-directory', not on org itself.
   (defvar my/org-agenda-exclude-regexps
-    '("/archive/" "-fixture\\.org\\'")
+    '("/archive/" "-fixture\\.\\(?:org\\|txt\\)\\'")
     "Regexps that disqualify a file from `org-agenda-files'.
 Matched against each candidate's absolute path; any match drops the file.
 
@@ -276,21 +312,25 @@ on any agenda opened in front of others."
           (my/org-private-file-p path))))
 
   (defun my/find-org-recursive (&rest dirs)
-    "Recursively find all .org files in DIRS."
-    (seq-mapcat (lambda (dir)
-                  (directory-files-recursively dir "\\.org\\'"))
-                dirs))
+    "Recursively find all Org files in DIRS (see `my/org-file-p')."
+    (seq-mapcat #'my/org-files-under dirs))
 
   (defun my/find-todo-files (dir)
-    "List .org files under DIR with an open (NEXT/ONGO/WAIT) heading via rg.
+    "List Org files under DIR with an open (NEXT/ONGO/WAIT) heading via rg.
 `.org_archive' files are excluded by rg explicitly (the `*.org' rg type
-otherwise matches them).  Falls back to listing every .org file recursively
+otherwise matches them).  Falls back to listing every Org file recursively
 when rg is unavailable.
+
+rg is given every .txt too, and those that are not Org are dropped from
+what it found (see `my/org-file-p').
 
 Both paths end in the same `my/org-agenda-file-excluded-p' filter, so the
 agenda file set does not depend on whether rg is installed -- rg's own
 `--glob' stays a cheap pre-filter, not a second source of truth."
     (let* ((abs (expand-file-name dir))
+           ;; rg writes names in UTF-8 on Windows too, and a name misread
+           ;; is a file that cannot be opened to see whether it is Org.
+           (coding-system-for-read 'utf-8)
            (files
             (if (executable-find "rg")
                 (with-temp-buffer
@@ -298,19 +338,21 @@ agenda file set does not depend on whether rg is installed -- rg's own
                                       "rg" nil t nil
                                       (append
                                        '("--type-add" "org:*.org"
+                                         "--type-add" "org:*.txt"
                                          "-torg"
                                          "--glob" "!*.org_archive"
                                          "-l"
                                          "--no-heading" "--no-config"
                                          "^\\*+ (NEXT|ONGO|WAIT)\\b")
                                        (list abs))))
-                    (split-string (buffer-string) "\n" t)))
+                    (seq-filter #'my/org-file-p
+                                (split-string (buffer-string) "\n" t))))
               ;; fallback if rg is not available
               (my/find-org-recursive abs))))
       (seq-remove #'my/org-agenda-file-excluded-p files)))
 
   (defun my/org-agenda-files-refresh ()
-    "Rebuild `org-agenda-files' from open-task .org files under the main dir."
+    "Rebuild `org-agenda-files' from open-task Org files under the main dir."
     (interactive)
     (setq org-agenda-files
           (and (file-directory-p org-directory)
@@ -1399,7 +1441,26 @@ With PRIVATE (\\[universal-argument]), over every node."
         ;; Org files and no notes.  Both are matched against the path from
         ;; memex, which has no leading slash to anchor on.
         org-roam-file-exclude-regexp (list "\\`[Aa]rchive/" "\\`sources/")
-        org-roam-completion-everywhere t)
+        org-roam-completion-everywhere t
+        ;; .txt for the notes that are Org by their first line; the advice
+        ;; below turns the other .txt files away.
+        org-roam-file-extensions '("org" "txt"))
+
+  (defun my/org-roam-file-org-p (&optional file)
+    "Non-nil unless FILE, or the current buffer's, is a .txt that is not Org.
+A file not on disk is judged by the buffer visiting it.  With no buffer
+either it passes: it is the old name of a file just renamed, which
+org-roam asks about to take it out of the database."
+    (let ((file (or file (buffer-file-name (buffer-base-buffer)))))
+      (if (file-exists-p file)
+          ;; org-roam also reads encrypted notes, .org.gpg and .org.age.
+          (or (not (string-match-p "\\.txt\\(?:\\.gpg\\|\\.age\\)?\\'" file))
+              (my/org-file-p file))
+        (let ((buffer (get-file-buffer file)))
+          (or (null buffer)
+              (string-match-p "\\.org\\'" file)
+              (with-current-buffer buffer (derived-mode-p 'org-mode)))))))
+  (advice-add 'org-roam-file-p :after-while #'my/org-roam-file-org-p)
 
   ;; Show tags alongside the title in `org-roam-node-find', so nodes are
   ;; discoverable and filterable by tag instead of by filename alone.
@@ -1618,10 +1679,13 @@ in advance."
   (defun my/org-moor-take-files ()
     "Every note in `org-directory', for `org-moor-take-targets'."
     (let ((sources (expand-file-name "sources/" org-directory)))
-      (seq-remove (lambda (f)
-                    (or (my/org-agenda-file-excluded-p f)
-                        (string-prefix-p sources (expand-file-name f))))
-                  (my/find-org-recursive org-directory))))
+      (seq-remove #'my/org-agenda-file-excluded-p
+                  (my/org-files-under
+                   org-directory
+                   (lambda (d)
+                     (not (string-prefix-p
+                           sources
+                           (file-name-as-directory (expand-file-name d)))))))))
   (setq org-moor-take-targets
         '((nil :maxlevel . 6)
           (my/org-moor-take-files :maxlevel . 6)))
@@ -1739,8 +1803,8 @@ the sources' records, not notes.  Nor the private notes."
   (delete-dups
    (append (org-agenda-files t)
            (and org-directory (file-directory-p org-directory)
-                (directory-files-recursively
-                 org-directory "\\.org\\'" nil
+                (my/org-files-under
+                 org-directory
                  (lambda (d)
                    (let ((d (file-name-as-directory d)))
                      (not (or (string-match-p "/\\(?:archive\\|sources\\)/" d)
