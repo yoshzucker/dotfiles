@@ -124,6 +124,30 @@ changes.  A failure is a message, not an error."
   ;; before this package could name its file, so it is asked once more now
   ;; that it can.
   (my/org-agenda-files-refresh)
+
+  ;; What is over is cleared out on every sync, in two steps.  A meeting
+  ;; nobody wrote under -- no note, no clock, no sub-heading -- goes the day
+  ;; after it ended: meetings multiply, and one that left nothing behind has
+  ;; nothing to come back to.  One that did stays until the longest look
+  ;; back is done with it, and is then archived with everything under it.
+  ;; That look back is the weekly review's baseline,
+  ;; `org-foresight-review-window', which also covers the past week of
+  ;; `C-c a c'; the two numbers move together.
+  (setq org-calsync-delete-after-days 0
+        org-calsync-archive-after-days 35)
+
+  (defun my/org-calendar--archive-after-sync ()
+    "Archive what is long over, and say so when anything moved.
+An archive with unsaved changes is left alone for this sync, in a message
+rather than an error, so the sync itself still counts as done."
+    (condition-case err
+        (let ((n (org-calsync-archive)))
+          (when (> n 0)
+            (message "org-calsync: %d archived" n)))
+      (user-error
+       (message "org-calsync: not archived: %s" (error-message-string err)))))
+  (add-hook 'org-calsync-after-sync-hook #'my/org-calendar--archive-after-sync)
+
   (pcase system-type
     ('windows-nt
      (require 'org-calsync-outlook)
