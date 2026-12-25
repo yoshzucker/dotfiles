@@ -41,9 +41,9 @@
   ;; calendar out of the agenda on its own.
   ;;
   ;; In `:init' rather than `:config' because the agenda can be asked for
-  ;; before the timer below has fired, and an agenda built without this advice
-  ;; is an agenda with no meetings in it -- silently, which is the worst way
-  ;; for a calendar to be missing.
+  ;; before anything has loaded the package, and an agenda built without
+  ;; this advice is an agenda with no meetings in it -- silently, which is
+  ;; the worst way for a calendar to be missing.
   ;;
   ;; It asks whether the package is here rather than fetching it: the refresh
   ;; runs from `emacs-startup-hook', and a `require' in this body would drag
@@ -62,9 +62,9 @@ package's to say, and `org-agenda' below is where it is asked for."
               #'my/org-calendar--add-to-agenda-files)
 
   ;; The agenda is the one thing that has to have the calendar in the list
-  ;; already, so it is the trigger as well -- whichever comes first, this or
-  ;; the timer.  Asking again is what puts the file in a list that was built
-  ;; before there was a package to name it.
+  ;; already, so it is the trigger as well -- whichever comes first, this
+  ;; or, on Windows, the sync timer below.  Asking again is what puts the
+  ;; file in a list that was built before there was a package to name it.
   (with-eval-after-load 'org-agenda
     (require 'org-calsync)
     (my/org-agenda-files-refresh))
@@ -73,9 +73,56 @@ package's to say, and `org-agenda' below is where it is asked for."
   ;; list here is built by hand rather than from a directory, so it has to be
   ;; asked again once the file exists.
   (add-hook 'org-calsync-after-sync-hook #'my/org-agenda-files-refresh)
+
+  ;; On Windows the meetings are synced while I am away from the keyboard:
+  ;; after five minutes with no input, if the last sync is two hours old.  A
+  ;; sync holds Emacs for the ten seconds or so Outlook takes, which is why
+  ;; it waits for an idle spell, and never comes while the minibuffer is in
+  ;; use.  Nor while calendar.org has changes not yet saved, which
+  ;; org-calsync will not sync over: waiting for the save is quieter than
+  ;; a failure on every idle spell.  A sync that fails says so in one line
+  ;; and is tried again on the next idle spell.  Any sync counts as
+  ;; the last one, `M-x org-calsync' as well.
+  ;;
+  ;; Org arrives with the first sync rather than before: the timer asks for
+  ;; org-calsync only once a sync is due.
+  (when (eq system-type 'windows-nt)
+    (defvar my/org-calendar--last-sync nil
+      "When a sync last finished, as a time; nil before the first.")
+
+    (defun my/org-calendar--note-sync ()
+      "Record now as the time of the last sync."
+      (setq my/org-calendar--last-sync (current-time)))
+    (add-hook 'org-calsync-after-sync-hook #'my/org-calendar--note-sync)
+
+    (defun my/org-calendar--sync-when-idle ()
+      "Sync the work calendar when the last sync is two hours old.
+Not while the minibuffer is in use, nor while calendar.org has unsaved
+changes.  A failure is a message, not an error."
+      (when (and (zerop (minibuffer-depth))
+                 (or (null my/org-calendar--last-sync)
+                     (>= (float-time (time-since my/org-calendar--last-sync))
+                         (* 2 60 60))))
+        (condition-case err
+            (progn
+              (require 'org-calsync)
+              (let ((buffer (find-buffer-visiting (org-calsync-file))))
+                (unless (and buffer (buffer-modified-p buffer))
+                  (org-calsync 'work))))
+          (error
+           (message "org-calsync: sync failed: %s"
+                    (error-message-string err))))))
+
+    (defvar my/org-calendar--idle-timer nil
+      "The idle timer that runs `my/org-calendar--sync-when-idle'.")
+    (when (timerp my/org-calendar--idle-timer)
+      (cancel-timer my/org-calendar--idle-timer))
+    (setq my/org-calendar--idle-timer
+          (run-with-idle-timer (* 5 60) t #'my/org-calendar--sync-when-idle)))
   :config
-  ;; Arriving on the timer with no agenda yet: the list was built before this
-  ;; package could name its file, so it is asked once more now that it can.
+  ;; Loaded by a sync from the timer with no agenda yet: the list was built
+  ;; before this package could name its file, so it is asked once more now
+  ;; that it can.
   (my/org-agenda-files-refresh)
   (pcase system-type
     ('windows-nt
