@@ -40,7 +40,6 @@
 ;;   more about the clocked task        that task              C-c c c
 ;;   more about the entry at point      that entry             C-c C-z
 ;;   more about a distant node          that node's Log        C-c c n
-;;   more about a private node          that node's Log        C-c c p
 ;;   a new subject                      a new node             C-c n f / C-c n c
 ;;   a choice point (ACT)               the value it is about  C-c c a
 ;;
@@ -72,7 +71,7 @@
 ;; block can see them regardless of load order.
 
 ;; Every node accumulates its notes under one heading of this name -- daily
-;; notes, private nodes and subject nodes alike -- so there is a single word to
+;; notes and subject nodes alike -- so there is a single word to
 ;; remember.  It is also a structural requirement: an `item' capture whose
 ;; target is not a heading searches the *whole buffer* for a list to join (see
 ;; `org-capture-place-item'), which would let a note land under an unrelated
@@ -95,29 +94,32 @@
 ;; inside it would only repeat that.
 (defconst my/org-daily-head "#+title: %<%Y-%m-%d>\n")
 
-;; What is private is a place, not a kind.  A kind is a filetag (`:person:',
-;; `:meeting:') and only narrows a choice; whether a note may appear on a
-;; shared screen does not follow from its kind -- a regular meeting may, a
-;; note on someone may not.  A directory is what every listing already
-;; understands, down to dired and rg, so private notes are kept out of
-;; whatever lists or searches the notes in passing, and reached through the
-;; entry points that ask for them.  Their file names carry no slug either,
-;; so a directory listing names nobody.
-(defconst my/org-private-directory "private"
-  "Directory directly under `org-directory' that holds private notes.")
+;; Some directories of memex hold Org files that are not notes: archive/
+;; what has been put away, sources/ the records of org-moor's sources,
+;; claude/ the procedures and glossaries Claude works from.  Whatever lists
+;; the notes -- the heading search, the agenda, org-roam, org-moor -- leaves
+;; them out, all from this one list.  Only the directory directly under
+;; memex is meant: one of the same name further down holds notes like any
+;; other.  A search of the text is another matter: `:rg' goes by
+;; `project-vc-ignores' below, and finds what is in claude/.
+(defconst my/org-unlisted-directories '("archive" "sources" "claude")
+  "Directories directly under `org-directory' whose Org files are not notes.")
 
-(defun my/org-private-regexp ()
-  "Regexp matching any path inside the private directory of `org-directory'.
+(defun my/org-unlisted-regexp ()
+  "Regexp matching any path inside one of `my/org-unlisted-directories'.
 Anchored on the name of `org-directory' rather than on its full path, so an
 abbreviated, expanded or true name of the same file all match."
   (concat "/" (regexp-quote (file-name-nondirectory
                              (directory-file-name org-directory)))
-          "/" (regexp-quote my/org-private-directory) "/"))
+          "/" (regexp-opt my/org-unlisted-directories) "/"))
 
-(defun my/org-private-file-p (file)
-  "Non-nil when FILE is inside `my/org-private-directory'."
+(defun my/org-unlisted-file-p (file)
+  "Non-nil when FILE is inside one of `my/org-unlisted-directories'.
+A directory is asked about by its directory name, with the trailing slash.
+Case is ignored: Windows names a directory Archive as readily as archive."
   (and file org-directory
-       (string-match-p (my/org-private-regexp) file)))
+       (let ((case-fold-search t))
+         (string-match-p (my/org-unlisted-regexp) file))))
 
 ;; What is Org is told by the name, or by the first line.  Claude Desktop on
 ;; Windows does not read .org files, so there a note is sometimes kept as
@@ -193,22 +195,19 @@ ARCHIVEP, archive files are listed as well."
   ;; reason -- a key bound before Org exists has to call something that does.
   ;; Corpus heading nav: jump to any heading under `org-directory'.
   (defun my/consult-org-headings-all (&optional archivep)
-    "Consult all headings under `org-directory` (archives directory excluded).
-With-current-buffer prefix argument INCLUDE-ARCHIVE (C-u), also include archive files.
-Private notes are never offered (see `my/org-private-directory')."
+    "Consult all headings of the notes under `org-directory'.
+Not the directories of `my/org-unlisted-directories'.  With ARCHIVEP
+\(\\[universal-argument]), archive files beside the notes as well."
     (interactive "P")
     (unless (and org-directory (file-directory-p org-directory))
       (user-error "Please set a valid `org-directory`"))
 
     ;; The directory is given without its trailing slash, so it is made a
-    ;; directory name before matching: "/archive/" never matched it bare.
-    ;; memex/sources/ is org-moor's sources, whose Org files are records.
+    ;; directory name before matching.
     (let ((files (my/org-files-under
                   org-directory
                   (lambda (d)
-                    (let ((d (file-name-as-directory d)))
-                      (not (or (string-match-p "/\\(?:archive\\|sources\\)/" d)
-                               (my/org-private-file-p d)))))
+                    (not (my/org-unlisted-file-p (file-name-as-directory d))))
                   archivep)))
       (consult-org-heading nil files)))
 
@@ -256,11 +255,11 @@ Private notes are never offered (see `my/org-private-directory')."
   ;; own directory, a truss file's -- Org's default keeps attachments beside
   ;; the file, so the directory moves whole.
   ;;
-  ;; `project-vc-ignores': private notes and the archive out of `:rg'.  That
-  ;; is `project-find-regexp', and memex is a project by its `.project' (see
-  ;; my-files-vc.el) with no repository behind it, so the files rg is handed
-  ;; are the ones `project-ignores' leaves -- which reads this variable from
-  ;; the directory's local variables.
+  ;; `project-vc-ignores': the archive out of `:rg'.  That
+  ;; is `project-find-regexp', over the files memex's project lists: what
+  ;; Git lists (where memex is no repository, what is in it), less what
+  ;; this variable names, read from the directory's local variables.
+  ;; claude/ is not among them, so its text is found.
   ;;
   ;; Declared safe here as well as in org-attach: the class is in place from
   ;; startup, and a memex buffer that reads it before org-attach has loaded
@@ -269,47 +268,32 @@ Private notes are never offered (see `my/org-private-directory')."
   (dir-locals-set-class-variables
    'memex
    `((nil . ((org-attach-id-dir . ,(expand-file-name "data/" org-directory))
-             (project-vc-ignores
-              . (,(concat "./" my/org-private-directory "/")
-                 "./archive/"))))))
+             (project-vc-ignores . ("./archive/"))))))
   (dolist (dir (delete-dups (list (expand-file-name org-directory)
                                   (file-truename org-directory))))
     (dir-locals-set-directory-class dir 'memex))
 
-  ;; A preview shows a file while its name is only a candidate -- in
-  ;; `consult-buffer' and `consult-recent-file' among others -- which is a
-  ;; private note on screen without ever having chosen it.  Files are kept
-  ;; from being opened for it; buffers already open, from being shown.
-  (with-eval-after-load 'consult
-    (add-to-list 'consult-preview-excluded-files (my/org-private-regexp))
-    ;; A `buffer-match-p' condition, not a list of them: composed with `or'
-    ;; so whatever it already held still counts.
-    (setq consult-preview-excluded-buffers
-          `(or ,consult-preview-excluded-buffers
-               ,(lambda (buffer &rest _)
-                  (my/org-private-file-p (buffer-file-name buffer))))))
-
   ;; Agenda-file discovery also lives in `:init' so it is available at startup.
   ;; These helpers depend only on `org-directory', not on org itself.
   (defvar my/org-agenda-exclude-regexps
-    '("/archive/" "-fixture\\.\\(?:org\\|txt\\)\\'")
+    '("-fixture\\.\\(?:org\\|txt\\)\\'")
     "Regexps that disqualify a file from `org-agenda-files'.
 Matched against each candidate's absolute path; any match drops the file.
 
-Archived trees and test fixtures carry real TODO keywords, so without this
-they are discovered by `my/find-todo-files' and then silently skew every
-agenda, clock report and scheduling decision built on `org-agenda-files'.
-The surrounding slashes in \"/archive/\" anchor it to a whole directory
-component, so a file merely named `archive.org' is still included.")
+Test fixtures carry real TODO keywords, so without this they are
+discovered by `my/find-todo-files' and then silently skew every agenda,
+clock report and scheduling decision built on `org-agenda-files'.  The
+directories of `my/org-unlisted-directories' are dropped as well, for the
+same reason: an archived tree has them too.")
 
   (defun my/org-agenda-file-excluded-p (file)
-    "Non-nil when FILE matches any regexp in `my/org-agenda-exclude-regexps'.
-Private notes are excluded as well: what they hold would otherwise appear
-on any agenda opened in front of others."
+    "Non-nil when FILE is no agenda file.
+That is a file inside one of `my/org-unlisted-directories', or one that
+matches a regexp in `my/org-agenda-exclude-regexps'."
     (let ((path (expand-file-name file)))
-      (or (seq-some (lambda (re) (string-match-p re path))
-                    my/org-agenda-exclude-regexps)
-          (my/org-private-file-p path))))
+      (or (my/org-unlisted-file-p path)
+          (seq-some (lambda (re) (string-match-p re path))
+                    my/org-agenda-exclude-regexps))))
 
   (defun my/find-org-recursive (&rest dirs)
     "Recursively find all Org files in DIRS (see `my/org-file-p')."
@@ -1001,17 +985,11 @@ whose value at any moment belongs to the last log entry Org wrote (see
           ("c" "note on clocked task" item (clock)
            ,(concat my/org-note-prefix "Annotation %a\n  %?")
            :jump-to-captured t)
-          ;; Note onto a node chosen by name.  "p" is the same template over
-          ;; the private nodes instead of the rest -- the only difference is
-          ;; which nodes are offered, so a note reads the same wherever it
-          ;; lands.  A kind of node (a person, a meeting) is narrowed to by
+          ;; Note onto a node chosen by name.  A kind of node (a person, a meeting) is narrowed to by
           ;; typing its tag, which the candidates show.  Anything that later
           ;; deserves to be looked up on its own (a 1on1 worth scheduling
           ;; follow-ups against) gets promoted to a headline then, not now.
           ("n" "note on a node" item (function my/org-roam-node-log-target)
-           ,my/org-node-note-template)
-          ("p" "note on a private node" item
-           (function my/org-roam-private-log-target)
            ,my/org-node-note-template)
           ;; ACT.  A choice point: what showed up, what it pulled me into, and
           ;; what the value asked for instead.  Only what can be enumerated is
@@ -1376,46 +1354,23 @@ answering yes deletes it without putting anything back."
   :init
   (setq org-roam-v2-ack t)
 
-  (defun my/org-roam-private-node-p (node)
-    "Non-nil when NODE lives in `my/org-private-directory'."
-    (my/org-private-file-p (org-roam-node-file node)))
-
-  ;; Finding and linking nodes leave the private ones out unless asked with
-  ;; `C-u': the candidate list is the names of everything, and it is the
-  ;; list most likely to be open in front of others.  Defined here rather
-  ;; than in `:config' because the keys below are bound before org-roam
-  ;; loads, and reach it through the commands it autoloads.
-  (defun my/org-roam-node-find (&optional private)
-    "`org-roam-node-find' over the nodes outside `my/org-private-directory'.
-With PRIVATE (\\[universal-argument]), over every node."
-    (interactive "P")
-    (org-roam-node-find
-     nil nil (unless private (lambda (n) (not (my/org-roam-private-node-p n))))))
-
-  (defun my/org-roam-node-insert (&optional private)
-    "`org-roam-node-insert' over the nodes outside `my/org-private-directory'.
-With PRIVATE (\\[universal-argument]), over every node."
-    (interactive "P")
-    (org-roam-node-insert
-     (unless private (lambda (n) (not (my/org-roam-private-node-p n))))))
-
   (my/define-key
    (:map global-map
          :prefix "C-c"
          :key
-         "f" #'my/org-roam-node-find
+         "f" #'org-roam-node-find
          "j" #'org-roam-dailies-goto-today
          "z" #'org-roam-dailies-capture-today)
    (:map global-map
          :prefix "C-c n"
          :key
          "l" #'org-roam-buffer-toggle
-         "f" #'my/org-roam-node-find
+         "f" #'org-roam-node-find
          "g" #'org-id-get-create
          "c" #'org-roam-capture
          "j" #'org-roam-dailies-goto-today
          "z" #'org-roam-dailies-capture-today
-         "i" #'my/org-roam-node-insert
+         "i" #'org-roam-node-insert
          "t" #'org-roam-tag-add
          "A" #'org-roam-alias-add
          "R" #'org-roam-ref-add)
@@ -1437,10 +1392,10 @@ With PRIVATE (\\[universal-argument]), over every node."
   ;; The db is a regenerable cache of the .org files, so it stays machine-local
   ;; and out of the synced notes dir; only the .org files (and data/) sync.
   (setq org-roam-directory (file-truename org-directory)
-        ;; memex/sources/ holds the records of org-moor's sources, which are
-        ;; Org files and no notes.  Both are matched against the path from
-        ;; memex, which has no leading slash to anchor on.
-        org-roam-file-exclude-regexp (list "\\`[Aa]rchive/" "\\`sources/")
+        ;; Matched against the path from memex, which has no leading slash
+        ;; to anchor on.  Case aside, as `case-fold-search' leaves it.
+        org-roam-file-exclude-regexp
+        (list (concat "\\`" (regexp-opt my/org-unlisted-directories) "/"))
         org-roam-completion-everywhere t
         ;; .txt for the notes that are Org by their first line; the advice
         ;; below turns the other .txt files away.
@@ -1469,20 +1424,12 @@ org-roam asks about to take it out of the database."
 
   (org-roam-db-autosync-mode)
 
-  (defun my/org-roam-node-log-target (&optional private)
+  (defun my/org-roam-node-log-target ()
     "Capture target: the `my/org-log-heading' subtree of a node chosen by name.
-The nodes offered are those outside `my/org-private-directory', or with
-PRIVATE only those inside it.  Creates the heading when the node does not
-have it yet, so any node can receive notes without being prepared for them
-in advance."
+Creates the heading when the node does not have it yet, so any node can
+receive notes without being prepared for them in advance."
     (require 'org-roam)
-    (let* ((node (org-roam-node-read
-                  nil
-                  (if private
-                      #'my/org-roam-private-node-p
-                    (lambda (n) (not (my/org-roam-private-node-p n))))
-                  nil t
-                  (if private "Log on (private): " "Log on: ")))
+    (let* ((node (org-roam-node-read nil nil nil t "Log on: "))
            (file (org-roam-node-file node)))
       (unless (and file (file-exists-p file))
         (user-error "No node selected"))
@@ -1500,41 +1447,29 @@ in advance."
         (insert "* " my/org-log-heading))
       (goto-char (line-beginning-position))))
 
-  (defun my/org-roam-private-log-target ()
-    "Capture target: `my/org-roam-node-log-target' over the private nodes."
-    (my/org-roam-node-log-target t))
-
   ;; These templates create *nodes*; they are what `org-roam-capture' and
   ;; `org-roam-node-find' offer when a title does not resolve to an existing
   ;; node.  Appending to a node that already exists is a separate act, handled
-  ;; by the org-capture "n"/"p" templates -- org-roam's `:target' has no
+  ;; by the org-capture "n" template -- org-roam's `:target' has no
   ;; `function' type, and choosing an existing entry to add to is org-capture's
-  ;; job.  The two pair up: [d]efault/[p]rivate create, "n"/"p" append.
+  ;; job.
   ;;
   ;; No tag prompt: forcing a tag at creation time is friction paid on every
   ;; note, and an empty answer leaves a bare `#+filetags:' line behind.  Tags
   ;; are added later, once a note has enough shape to deserve one, with
   ;; `org-roam-tag-add' (C-c n t) -- and a tag is all a kind of node is.
-  ;;
-  ;; A private node's file is named by the time alone: its title is the name
-  ;; of a person or a pastime, and the slug would put that in every listing
-  ;; of the directory.
+
   (setq org-roam-capture-templates
         `(("d" "default" plain "%?"
            :target (file+head "%<%Y-%m-%d-%H-%M-%S>-${slug}.org"
                               "#+title: ${title}\n")
-           :unnarrowed t)
-          ("p" "private" plain "%?"
-           :target (file+head
-                    ,(concat my/org-private-directory "/%<%Y-%m-%d-%H-%M-%S>.org")
-                    "#+title: ${title}\n")
            :unnarrowed t)))
 
-  ;; Daily notes are private: fragments, feelings, what someone said.  They
-  ;; live under daily/ there but share the single central attachment store
-  ;; (see `org-attach-id-dir'), so promoting a daily entry to a standalone
-  ;; note keeps its `attachment:' links valid.
-  (setq org-roam-dailies-directory (concat my/org-private-directory "/daily/"))
+  ;; Daily notes -- fragments, feelings, what someone said -- live under
+  ;; daily/ but share the single central attachment store (see
+  ;; `org-attach-id-dir'), so promoting a daily entry to a standalone note
+  ;; keeps its `attachment:' links valid.
+  (setq org-roam-dailies-directory "daily/")
 
   ;; The pressure-free half of the time axis.  journal.org feeds the agenda and
   ;; the clock reports, so an entry there is a commitment; here nothing is, which
@@ -1674,18 +1609,14 @@ in advance."
   ;; uppercase is the same act carried one step further.
   ;; What is taken goes to any note, not only the files with tasks that
   ;; `org-refile-targets' reaches through `org-agenda-files': every Org file
-  ;; in memex, as org-roam sees them -- archives and the sources' records
-  ;; left out.
+  ;; in memex, as org-roam sees them, without `my/org-unlisted-directories'.
   (defun my/org-moor-take-files ()
     "Every note in `org-directory', for `org-moor-take-targets'."
-    (let ((sources (expand-file-name "sources/" org-directory)))
-      (seq-remove #'my/org-agenda-file-excluded-p
-                  (my/org-files-under
-                   org-directory
-                   (lambda (d)
-                     (not (string-prefix-p
-                           sources
-                           (file-name-as-directory (expand-file-name d)))))))))
+    (seq-remove #'my/org-agenda-file-excluded-p
+                (my/org-files-under
+                 org-directory
+                 (lambda (d)
+                   (not (my/org-unlisted-file-p (file-name-as-directory d)))))))
   (setq org-moor-take-targets
         '((nil :maxlevel . 6)
           (my/org-moor-take-files :maxlevel . 6)))
@@ -1796,19 +1727,17 @@ in advance."
          "gr" #'revert-buffer)))
 
 (defun my/org-moor-files ()
-  "Org files `org-moor-jump' looks in: memex without archive/, and the agenda.
+  "Org files `org-moor-jump' looks in: the notes in memex, and the agenda.
 The same tree `my/consult-org-headings-all' offers, so the two never
-disagree about what exists.  Not memex/sources/ either: its Org files are
-the sources' records, not notes.  Nor the private notes."
+disagree about what exists: without `my/org-unlisted-directories'."
   (delete-dups
    (append (org-agenda-files t)
            (and org-directory (file-directory-p org-directory)
                 (my/org-files-under
                  org-directory
                  (lambda (d)
-                   (let ((d (file-name-as-directory d)))
-                     (not (or (string-match-p "/\\(?:archive\\|sources\\)/" d)
-                              (my/org-private-file-p d))))))))))
+                   (not (my/org-unlisted-file-p
+                         (file-name-as-directory d)))))))))
 
 ;;;; The horizons above the project
 ;; org-foresight holds the two lowest altitudes -- projects and next actions --
@@ -1859,13 +1788,10 @@ the sources' records, not notes.  Nor the private notes."
            :key
            "K" #'org-convect-plan)))
   :config
-  ;; The ladder is private, and not only for the choice points written under
-  ;; its values: what I am for is not something to show.  org-convect reads
-  ;; its own list of files rather than the agenda's, so the review and the
-  ;; area prompt reach it there all the same.
+  ;; org-convect reads its own list of files rather than the agenda's, so
+  ;; the review and the area prompt reach the ladder there.
   (setq org-convect-files
-        (list (expand-file-name
-               (concat my/org-private-directory "/horizons.org") org-directory)))
+        (list (expand-file-name "horizons.org" org-directory)))
 
   ;; The guidance is kept in both languages.  Reading it is the slow part of
   ;; writing a rung, and reading it in the language I think in is what makes

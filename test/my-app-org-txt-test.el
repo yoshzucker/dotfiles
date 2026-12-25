@@ -16,7 +16,7 @@
 
 (defvar my-app-org-txt-test--loaded
   (my-test-load (my-test-module "my-app-org")
-                (concat "\\`(def[a-z]+ \\(?:my/org-private-[a-z-]+"
+                (concat "\\`(def[a-z]+ \\(?:my/org-unlisted-[a-z-]+"
                         "\\|my/org-file-p\\|my/org-files-under"
                         "\\|my/org-agenda-exclude-regexps"
                         "\\|my/org-agenda-file-excluded-p\\|my/org-moor-files"
@@ -31,7 +31,7 @@
     ("plain.txt" . "* NEXT not a heading\n")
     ("late.txt" . "text\n# -*- mode: org -*-\n* NEXT too late\n")
     ("x-fixture.txt" . "# -*- mode: org -*-\n* NEXT fixture\n")
-    ("private/kept.txt" . "# -*- mode: org -*-\n* NEXT kept\n")
+    ("daily/kept.txt" . "# -*- mode: org -*-\n* NEXT kept\n")
     ("archive/old.txt" . "# -*- mode: org -*-\n* NEXT old\n")))
 
 (defmacro my-app-org-txt-test--with-notes (&rest body)
@@ -53,7 +53,7 @@
   (sort (mapcar #'file-name-nondirectory files) #'string<))
 
 (ert-deftest my-app-org-txt-test-the-definitions-were-read ()
-  (should (>= my-app-org-txt-test--loaded 11)))
+  (should (>= my-app-org-txt-test--loaded 12)))
 
 (ert-deftest my-app-org-txt-test-the-first-line-decides-as-it-does-for-emacs ()
   "The answer is the mode Emacs opens the file in."
@@ -81,11 +81,11 @@
 (ert-deftest my-app-org-txt-test-the-agenda-has-it-with-and-without-rg ()
   (my-app-org-txt-test--with-notes
     (when (executable-find "rg")
-      (should (equal '("a.org" "noted.txt")
+      (should (equal '("a.org" "kept.txt" "noted.txt")
                      (my-app-org-txt-test--names
                       (my/find-todo-files org-directory)))))
     (cl-letf (((symbol-function 'executable-find) #'ignore))
-      (should (equal '("a.org" "noted.txt")
+      (should (equal '("a.org" "kept.txt" "noted.txt")
                      (my-app-org-txt-test--names
                       (my/find-todo-files org-directory)))))))
 
@@ -110,7 +110,7 @@
                  (lambda (_match files) (setq offered files))))
         (my/consult-org-headings-all))
       (dolist (files (list offered (my/org-moor-files)))
-        (should (equal '("a.org" "noted.txt" "x-fixture.txt")
+        (should (equal '("a.org" "kept.txt" "noted.txt" "x-fixture.txt")
                        (my-app-org-txt-test--names files)))))))
 
 (ert-deftest my-app-org-txt-test-org-roam-is-refused-plain-text-only ()
