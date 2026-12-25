@@ -129,7 +129,8 @@ changes.  A failure is a message, not an error."
   ;; nobody wrote under -- no note, no clock, no sub-heading -- goes the day
   ;; after it ended: meetings multiply, and one that left nothing behind has
   ;; nothing to come back to.  One that did stays until the longest look
-  ;; back is done with it, and is then archived with everything under it.
+  ;; back is done with it, and is then archived with everything under it --
+  ;; unless a TODO in it is still open, which keeps it in the agenda.
   ;; That look back is the weekly review's baseline,
   ;; `org-foresight-review-window', which also covers the past week of
   ;; `C-c a c'; the two numbers move together.
