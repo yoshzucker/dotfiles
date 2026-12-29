@@ -1811,48 +1811,49 @@ disagree about what exists: without `my/org-unlisted-directories'."
   :config
   (org-item-tags-mode 1))
 
-;;;; Org on the page
-;; An Org file drawn as a page of notes rather than as markup: headings
-;; larger by level, as a rendered Markdown document has them, the text a
-;; size up with air between the lines, kept to a column a line can be read
-;; across, and checkboxes, bullets and the markers of headings drawn as
-;; symbols.  What is typed stays what it was -- `[ ]', `-', `*' -- and the
-;; cursor moves over it as before; only what is drawn changes.  Still in
-;; the fixed-pitch font, so a table and the columns Evil moves by line up.
+;;;; Org rendered
+;; An Org file drawn as a rendered document rather than as markup:
+;; headings larger by level, as a rendered Markdown document has them, the
+;; text a size up with air between the lines, wrapped at the edge of the
+;; window, checkboxes, bullets and the markers of headings drawn as
+;; symbols, and a heading's tags at the right edge.  What is typed stays
+;; what it was -- `[ ]', `-', `*' -- and the cursor moves over it as
+;; before; only what is drawn changes.  Still in the fixed-pitch font, so
+;; a table and the columns Evil moves by line up.
 ;;
 ;; org-modern draws the symbols.  The sizes are this buffer's own, by face
 ;; remapping, so the agenda, other buffers and the theme keep theirs.
 
-;; The column the text is kept to.  The frame is one column of text wide
-;; until something is docked beside it, so there the page is the window;
-;; on a wider window the text stays this wide, in the middle.
-(use-package olivetti
-  :defer t
-  :config
-  (setq-default olivetti-body-width 72))
-
+;; The text runs the width of the window, with no margin kept beside it:
+;; a table as wide as the window is drawn whole, and widening the window
+;; is what makes room for a wider one.  A paragraph, one long line, wraps
+;; at the edge, between words or between Japanese characters.
+;;
 ;; The mode is defined here, with org-modern, which draws most of it, and
 ;; in `:init', so that it is there for the first Org buffer; org-modern
-;; and olivetti load when it is first turned on.
+;; loads when it is first turned on.
 (use-package org-modern
   :defer t
   :init
-  (defvar my/org-page-text-height 1.15
-    "Height of the text in `my/org-page-mode', relative to the default.")
+  (defvar my/org-rendered-text-height 1.15
+    "Height of the text in `my/org-rendered-mode', relative to the default.")
 
-  (defvar my/org-page-heading-heights
+  (defvar my/org-rendered-heading-heights
     '((org-document-title . 1.8)
       (org-level-1 . 1.5)
       (org-level-2 . 1.3)
       (org-level-3 . 1.15)
       (org-level-4 . 1.05))
-    "Heights of the headings in `my/org-page-mode', relative to the text.
+    "Heights of the headings in `my/org-rendered-mode', relative to the text.
 Levels below the last one named are the size of the text.")
 
-  (defvar-local my/org-page--remaps nil
-    "The face remappings `my/org-page-mode' made in this buffer.")
+  (defvar-local my/org-rendered--remaps nil
+    "The face remappings `my/org-rendered-mode' made in this buffer.")
 
-  (defun my/org-page-click (event)
+  (defvar-local my/org-rendered--visual-line nil
+    "Whether `visual-line-mode' was on before `my/org-rendered-mode' was.")
+
+  (defun my/org-rendered-click (event)
     "Move to where EVENT clicked, and act on a checkbox or heading marker there.
 A click on a checkbox ticks it; one on a heading's marker folds or
 unfolds the heading.  Anywhere else it only moves point, as a click does."
@@ -1872,39 +1873,116 @@ unfolds the heading.  Anywhere else it only moves point, as a click does."
                (< pos (match-end 0))))
         (org-cycle)))))
 
-  (defvar-keymap my/org-page-mode-map
-    "<mouse-1>" #'my/org-page-click)
+  ;; Org writes a heading's tags at `org-tags-column', counted in columns
+  ;; of the text, and a heading drawn larger is wider for the same count:
+  ;; the line runs past the edge and the tags wrap onto a line of their own.
+  ;; Drawn here, the spaces before the tags reach to the right edge less
+  ;; the tags' own width, as measured with this buffer's faces, so the tags
+  ;; end at the edge whatever the size; the file keeps the spaces Org wrote,
+  ;; or the one space a file not aligned by Org has.  A heading reaching
+  ;; past where the tags start leaves the space no width, and the tags,
+  ;; which no longer fit, wrap to the next line as a word does.  A heading
+  ;; keeps room after its tags for the `...' a folded one ends in, so
+  ;; folding does not push them onto a line of their own and they stand
+  ;; in the same place folded or not.  The room is what ends a
+  ;; first-level heading, the largest -- the space org-modern draws for
+  ;; the last colon, and the `...' -- whatever the level, so every
+  ;; heading's tags end on the same line down the page.
+  (defun my/org-rendered--pixel-width (string)
+    "Width in pixels of STRING as drawn with this buffer's faces.
+`string-pixel-width' measures with the faces as they are everywhere,
+not as this buffer remaps them, until Emacs 31."
+    (let ((remaps face-remapping-alist))
+      (with-current-buffer (get-buffer-create " *my/org-rendered-width*")
+        (setq-local face-remapping-alist remaps)
+        (erase-buffer)
+        (insert string)
+        (car (buffer-text-pixel-size nil nil t)))))
 
-  (define-minor-mode my/org-page-mode
-    "Draw this Org buffer as a page of notes.
+  (defun my/org-rendered--align-tags ()
+    "Draw the spaces before the tags just matched so the tags end at the right edge.
+Only on a heading or an item; for the keyword `my/org-rendered-mode' adds."
+    (let ((pad (match-beginning 1))
+          (beg (match-beginning 2))
+          (last-colon (1- (match-end 2)))
+          (end (match-end 0)))
+      (pcase (save-excursion
+               (goto-char beg)
+               (cond ((org-at-heading-p) 'heading)
+                     ((org-at-item-p) 'item)))
+        ('nil nil)
+        (kind
+         (let ((tags (if (eq kind 'heading)
+                         (concat (buffer-substring beg last-colon)
+                                 (propertize " ..." 'face 'org-level-1))
+                       (buffer-substring beg end))))
+           (put-text-property
+            pad beg 'display
+            `(space :align-to
+                    (- right (,(my/org-rendered--pixel-width tags)))))))))
+    nil)
+
+  (defvar-local my/org-rendered--tags-keyword nil
+    "The font-lock keyword `my/org-rendered-mode' added to align tags.")
+
+  (defvar-keymap my/org-rendered-mode-map
+    "<mouse-1>" #'my/org-rendered-click)
+
+  (define-minor-mode my/org-rendered-mode
+    "Draw this Org buffer as a rendered document, the markup left as typed.
 Headings larger by level, the text larger with more space between the
-lines and kept to `olivetti-body-width' columns, and the markup drawn as
-symbols by `org-modern-mode'.  A click on a checkbox ticks it, and one
-on a heading's marker folds it."
-    :keymap my/org-page-mode-map
-    (mapc #'face-remap-remove-relative my/org-page--remaps)
-    (setq my/org-page--remaps nil)
-    (if my/org-page-mode
+lines and wrapped at the edge of the window by `visual-line-mode', the
+markup drawn as symbols by `org-modern-mode', and the tags of a heading
+or an item ending at the right edge.  A click on a checkbox ticks it,
+and one on a heading's marker folds it.  Off, the markup is drawn plain."
+    :keymap my/org-rendered-mode-map
+    (mapc #'face-remap-remove-relative my/org-rendered--remaps)
+    (setq my/org-rendered--remaps nil)
+    (if my/org-rendered-mode
         (progn
-          (push (face-remap-add-relative 'default :height my/org-page-text-height)
-                my/org-page--remaps)
-          (pcase-dolist (`(,face . ,height) my/org-page-heading-heights)
+          (push (face-remap-add-relative 'default :height my/org-rendered-text-height)
+                my/org-rendered--remaps)
+          ;; No border on org-modern's labels.  It draws one in the colour
+          ;; of the surface, which stays behind as a frame on the line
+          ;; `hl-line' marks; the fill alone tells a label, as the theme has
+          ;; it.  Here rather than on the face, since org-modern sets the
+          ;; border again each time it is turned on.
+          (push (face-remap-add-relative 'org-modern-label :box nil)
+                my/org-rendered--remaps)
+          (pcase-dolist (`(,face . ,height) my/org-rendered-heading-heights)
             (push (face-remap-add-relative face :height height)
-                  my/org-page--remaps))
+                  my/org-rendered--remaps))
           (setq-local line-spacing 0.2)
+          (setq my/org-rendered--visual-line visual-line-mode)
+          ;; Japanese has no spaces between words, so wrapping at spaces
+          ;; alone breaks an item after its bullet, the one space it has,
+          ;; and leaves the bullet on a line of its own.  By category it
+          ;; may break between any two such characters too, keeping to
+          ;; kinsoku: no `。' or `、' at the start of a line.
+          (setq-local word-wrap-by-category t)
+          (visual-line-mode 1)
           (org-modern-mode 1)
-          (olivetti-mode 1))
+          ;; After org-modern's, so the tags are measured as it draws them.
+          (setq my/org-rendered--tags-keyword
+                `((,(concat "\\([ \t]+\\)\\(:\\(?:" org-tag-re ":\\)+\\)[ \t]*$")
+                   (0 (my/org-rendered--align-tags)))))
+          (font-lock-add-keywords nil my/org-rendered--tags-keyword 'append)
+          (font-lock-flush))
+      (font-lock-remove-keywords nil my/org-rendered--tags-keyword)
+      (setq my/org-rendered--tags-keyword nil)
       (kill-local-variable 'line-spacing)
-      (org-modern-mode -1)
-      (olivetti-mode -1)))
+      (kill-local-variable 'word-wrap-by-category)
+      (unless my/org-rendered--visual-line
+        (visual-line-mode -1))
+      (org-modern-mode -1)))
 
-  ;; On in every Org buffer, and `C-c v', for view, to see the markup
-  ;; plain when that is what is wanted.
-  (add-hook 'org-mode-hook #'my/org-page-mode)
+  ;; On in every Org buffer, and `C-c v', for view, to switch between the
+  ;; rendered document and the markup plain.
+  (add-hook 'org-mode-hook #'my/org-rendered-mode)
   (my/define-key
    (:map org-mode-map
          :after org
-         :key "C-c v" #'my/org-page-mode))
+         :key "C-c v" #'my/org-rendered-mode))
   :config
   ;; Every symbol one column wide in PlemolJP NF, as the characters it
   ;; replaces are, so lines do not move when a box is ticked.  ○ and ◉,
@@ -1914,6 +1992,10 @@ on a heading's marker folds it."
   ;; these icons are drawn wider than they advance.
   (setq org-modern-checkbox
         '((?X . "\U000F043E ") (?- . "\U000F1396 ") (?\s . "\U000F043D ")))
+
+  ;; A table's vertical lines as thin as its horizontal ones, which are an
+  ;; underline; at the default of three pixels the columns read as walls.
+  (setq org-modern-table-vertical 1)
 
   ;; The defaults put `-' as an en dash, two columns here.
   (setq org-modern-list '((?- . "•") (?+ . "◦") (?* . "•")))

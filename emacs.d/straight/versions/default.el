@@ -33,7 +33,6 @@
  ("melpa" . "9e4a6027d860e0d820062c847e6f765118a8bae6")
  ("migemo" . "c0d84b4092ddade01110ba875559bfd454862ac2")
  ("no-littering" . "f665d72a21b2851060625d29a9ddb622dbec9c27")
- ("olivetti" . "d2ccae56b442d9c5b06dd2481057abbd7eb82551")
  ("orderless" . "e271a8ec938929b726331236cf56d1c44571122e")
  ("org-calsync" . "2027740907165816ea0c5955c082cf3b5062d413")
  ("org-convect" . "af4843688aface7ca2e6a573f82f19efcd89c92c")
