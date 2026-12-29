@@ -12,7 +12,6 @@ and the parts that are not Emacs configuration live here.
 | [org-convect](https://github.com/yoshzucker/org-convect) | Purpose down the ladder of horizons, and the reduction back up |
 | [org-calsync](https://github.com/yoshzucker/org-calsync) | The calendar, mirrored into Org |
 | [org-dayflow](https://github.com/yoshzucker/org-dayflow) | The day-by-day timeline view |
-| [org-truss](https://github.com/yoshzucker/org-truss) | Whether an argument stands, and how a document is arranged around it |
 | [org-moor](https://github.com/yoshzucker/org-moor) | What arrives in pieces, taken in, written up, and found again |
 | [org-item-tags](https://github.com/yoshzucker/org-item-tags) | Tags on the items of a plain list, as a heading has them |
 

@@ -123,19 +123,28 @@ On the monitor, whatever the arithmetic comes to -- see
 
 ;; A window docked to the left or right takes its width out of the text, and
 ;; on a frame that is one column of text wide there is not enough to take.
-;; So the frame moves to the widest shape in `my/frame-size-list' the monitor
-;; has room for, and back to the shape it left when the docked window goes.
+;; So the frame grows while one is there, and goes back to the shape it
+;; left when the last one goes.  The two sides grow it differently, because
+;; what is docked on each is different.
 ;;
-;; Shapes rather than columns.  Growing by the width of whatever appeared
-;; puts the frame anywhere at all -- past the edge of the screen, for a
-;; terminal that asks for a hundred columns beside an eighty-column frame --
-;; and growing by as much as is left over puts a useless sliver beside the
-;; text.  The list is the set of sizes this frame is meant to have, and one
-;; of them is the two-column shape, which is what a docked window wants.
+;; On the right is a second column of work -- a terminal, Claude -- and it
+;; takes a shape rather than its own width: the widest shape in
+;; `my/frame-size-list' the monitor has room for.  Growing by the width of
+;; whatever appeared puts the frame anywhere at all -- past the edge of the
+;; screen, for a terminal that asks for a hundred columns beside an
+;; eighty-column frame.  The list is the set of sizes this frame is meant to
+;; have, and one of them is the two-column shape, which is what a docked
+;; window wants.  A frame already at that shape, or wider, stays as it is,
+;; and its windows divide what is there.
 ;;
-;; A frame already at that shape has nowhere to move to, and neither has a
-;; maximized one: their windows divide what is there, which is what two
-;; panes of a wide frame should do anyway.
+;; On the left is a panel of a fixed, narrow width -- the files panel of
+;; my-ui-tabs.el -- and it is added on, its own width more, to the left, so
+;; the columns of text stay as wide as they were and where they were on the
+;; screen.  Only as far as the monitor has room: past that, the panel takes
+;; its width out of the text after all.
+;;
+;; A maximized frame has nowhere to grow, and its windows divide what is
+;; there.
 
 (defconst my/frame--restore-parameter 'my/frame-shape-before-docking
   "Frame parameter holding the geometry to return to, or nil for none.
@@ -147,7 +156,15 @@ for it.  Read the position a moment later -- which is what the return
 trip would do -- and the answer may still be where the frame was before
 it moved, so the return moves it by the width of the sidebar all over
 again, in the same direction.  Twice around and the frame is off the
-side of the screen.")
+side of the screen.
+
+Every shape taken while something is docked is worked out from this one,
+not from the frame as it is, for the same reason.")
+
+(defconst my/frame--applied-parameter 'my/frame-shape-for-docking
+  "Frame parameter holding the geometry last taken for docked windows.
+The window configuration changes far more often than what is docked
+does, and the frame is only asked to move when the answer is new.")
 
 (defvar my/frame--in-adjust nil
   "Reentrancy guard: resizing a frame changes its window configuration.")
@@ -163,41 +180,123 @@ side of the screen.")
     (car (last (seq-filter (lambda (size) (<= (car size) room))
                            my/frame-size-list)))))
 
-(defun my/frame--docked-window-p ()
-  "Non-nil when a window is docked to the left or right of this frame.
+(defvar my/frame-docking-ignore-functions nil
+  "Functions of a window docked at a side, saying whether to leave it out.
+One returning non-nil keeps the frame from changing shape for that window:
+for one that is gone again in a moment, which would have the frame change
+shape twice for a glance.")
+
+(defun my/frame--docked-windows (side)
+  "The windows docked on SIDE, `left' or `right', of this frame.
 
 The foot of the frame is not asked about: the row sill draws there and the
 menus transient opens take height, and the width of the text is what this
 is about."
-  (seq-find (lambda (window)
-              (memq (window-parameter window 'window-side) '(left right)))
-            (window-list nil 'nomini)))
+  (seq-filter (lambda (window)
+                (and (eq (window-parameter window 'window-side) side)
+                     (not (run-hook-with-args-until-success
+                           'my/frame-docking-ignore-functions window))))
+              (window-list nil 'nomini)))
+
+(defun my/frame--docked-width (window)
+  "The columns WINDOW, docked on the left, takes: what it had when first seen.
+Remembered, because opening something on the other side takes width from
+every window it can, a panel on the left as well as the text -- read
+then, the panel would ask the frame for less than it needs, and be given
+more than it had when the frame grows back."
+  (or (window-parameter window 'my/frame-docked-width)
+      (set-window-parameter window 'my/frame-docked-width
+                            (window-total-width window))))
 
 (defun my/frame--forget-docking (&rest _)
   "Let go of the shape to return to.
 A size chosen by hand is the choice that wins, and going back to what was
 there before a sidebar opened would undo it."
-  (set-frame-parameter nil my/frame--restore-parameter nil))
+  (set-frame-parameter nil my/frame--restore-parameter nil)
+  (set-frame-parameter nil my/frame--applied-parameter nil))
 
-(defun my/frame--adjust-for-docking (&rest _)
-  "Take the wide shape while a window is docked beside the text."
+(defun my/frame--docked-shape (base)
+  "The geometry for what is docked now, worked out from BASE, or nil for BASE.
+BASE and the result are `((WIDTH . HEIGHT) LEFT . TOP)\='."
+  (pcase-let* ((`((,width . ,height) ,x . ,y) base)
+               (left (apply #'+ (mapcar #'my/frame--docked-width
+                                        (my/frame--docked-windows 'left))))
+               (wide (and (my/frame--docked-windows 'right)
+                          (my/frame--widest-size)))
+               (shape (if (and wide (> (car wide) width)) wide (cons width height)))
+               (room (my/frame--text-columns-available))
+               (grown (max (car shape) (min room (+ (car shape) left))))
+               (char (frame-char-width))
+               ;; Where the shape alone puts the frame, kept still on the side
+               ;; `my/frame-base-side' names, as `my/frame-new-position' does.
+               (shape-x (+ x (* char (pcase my/frame-base-side
+                                       ('center (/ (- width (car shape)) 2))
+                                       ('right (- width (car shape)))
+                                       (_ 0)))))
+               (grown-x (- shape-x (* char (- grown (car shape))))))
+    (unless (and (= grown width) (= (cdr shape) height))
+      (cons (cons grown (cdr shape))
+            (cons (my/frame--on-screen
+                   grown-x (+ (* grown char) (my/frame--chrome-width)))
+                  y)))))
+
+(defun my/frame--right-width (base)
+  "Columns the windows docked on the right should have, from BASE, or nil.
+What the two-column shape added to BASE's width, when it added any: so
+the text keeps the width it had, whatever else is docked."
+  (when-let* (((my/frame--docked-windows 'right))
+              (wide (my/frame--widest-size))
+              ((> (car wide) (car (car base)))))
+    (- (car wide) (car (car base)))))
+
+(defun my/frame--give-docked-their-widths (target right)
+  "Give each docked window its width, once the frame has TARGET's width.
+RIGHT is the columns for the right column, or nil to leave it.
+
+A frame that grows hands what it gained to whichever windows will take
+it, and a terminal docked on the right takes it as readily as the text:
+open Claude beside the files panel and the text is left a sliver.  So
+once the window manager has made the frame wide, each panel on the left
+is put back to its width, the right column to its own, and the text has
+the rest.  Before that, the frame is still the width it was, and there
+is nothing to divide yet."
+  (when (= (frame-width) (car (car target)))
+    (let ((wanted (append
+                   (mapcar (lambda (window)
+                             (cons window (my/frame--docked-width window)))
+                           (my/frame--docked-windows 'left))
+                   (when-let* ((right)
+                               (window (car (my/frame--docked-windows 'right))))
+                     (list (cons window right))))))
+      (pcase-dolist (`(,window . ,width) wanted)
+        (let ((delta (- width (window-total-width window))))
+          (unless (zerop delta)
+            (ignore-errors (window-resize window delta t 'preserved))))))))
+
+(defun my/frame-adjust-for-docking (&rest _)
+  "Take the shape for what is docked beside the text, or give it back."
   (unless (or my/frame--in-adjust (frame-parameter nil 'fullscreen))
-    (let ((my/frame--in-adjust t)
-          (saved (frame-parameter nil my/frame--restore-parameter))
-          (docked (my/frame--docked-window-p)))
+    (let* ((my/frame--in-adjust t)
+           (saved (frame-parameter nil my/frame--restore-parameter))
+           (base (or saved (cons (cons (frame-width) (frame-height))
+                                 (frame-position))))
+           (target (my/frame--docked-shape base)))
       (cond
-       ((and docked (not saved))
-        (when-let* ((wide (my/frame--widest-size))
-                    ((> (car wide) (frame-width))))
-          (set-frame-parameter nil my/frame--restore-parameter
-                               (cons (cons (frame-width) (frame-height))
-                                     (frame-position)))
-          (my/frame-apply-size-and-position wide (my/frame-new-position wide))))
-       ((and saved (not docked))
-        (set-frame-parameter nil my/frame--restore-parameter nil)
+       (target
+        (unless (equal target (frame-parameter nil my/frame--applied-parameter))
+          (unless saved
+            (set-frame-parameter nil my/frame--restore-parameter base))
+          (set-frame-parameter nil my/frame--applied-parameter target)
+          (my/frame-apply-size-and-position (car target) (cdr target)))
+        (my/frame--give-docked-their-widths target (my/frame--right-width base)))
+       (saved
+        (my/frame--forget-docking)
         (my/frame-apply-size-and-position (car saved) (cdr saved)))))))
 
-(add-hook 'window-configuration-change-hook #'my/frame--adjust-for-docking)
+(add-hook 'window-configuration-change-hook #'my/frame-adjust-for-docking)
+;; The frame growing is reported as a change of size, not of configuration,
+;; and only then is there width to give the right column.
+(add-hook 'window-size-change-functions #'my/frame-adjust-for-docking)
 (advice-add 'my/cycle-frame-size :before #'my/frame--forget-docking)
 
 (defun my/frame-setup ()

@@ -115,9 +115,9 @@ Look first, then move. Nothing upgrades on its own; each step below changes noth
 
 Ten packages are written here rather than merely used. Each has its own repository and its own README, which describe the package and say nothing about this machine.
 
-- **Org**: org-foresight, org-convect, org-calsync, org-dayflow, org-truss, org-moor, org-item-tags
+- **Org**: org-foresight, org-convect, org-calsync, org-dayflow, org-moor, org-item-tags
 - **Themes**: gensho-theme, rustcity-theme
-- **Emacs UI**: sill — one mode line at the foot of the frame instead of one per window
+- **Emacs UI**: sill — one mode line at the foot of the frame instead of one per window; jamb — side panels opened from buttons at the ends of the tab bar
 
 `bootstrap` links each of them from `~/Developer/<name>` into straight.el's repository directory, so what Emacs loads is the checkout being edited. A package left out of that list is cloned from GitHub instead, which succeeds quietly and then stops reflecting local edits — so a new package has to be added there as well as used.
 

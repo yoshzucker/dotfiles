@@ -252,7 +252,7 @@ Not the directories of `my/org-unlisted-directories'.  With ARCHIVEP
   ;; own store, so moving a subtree between the root and a subdirectory
   ;; breaks `attachment:' links.  A single absolute store makes attachments
   ;; resolve by ID regardless of note location.  Elsewhere -- a document's
-  ;; own directory, a truss file's -- Org's default keeps attachments beside
+  ;; own directory -- Org's default keeps attachments beside
   ;; the file, so the directory moves whole.
   ;;
   ;; `project-vc-ignores': the archive out of `:rg'.  That
@@ -722,13 +722,8 @@ A top-level entry goes where `org-archive-location' says.  F and ARGS are
         '(:scope agenda :maxlevel 5 :lang "en" :block thisweek :step day)
         org-duration-format '((special . h:mm))) ;; Avoid incorrect sort: 1d 0:10 < 0:20
   
-  ;; Clock display in tab-bar (coloring + left-edge slant live in my-ui-face).
-  (with-eval-after-load 'tab-bar
-    (unless (memq 'tab-bar-format-global tab-bar-format)
-      (setq tab-bar-format
-            (append tab-bar-format
-                    '(tab-bar-format-align-right
-                      tab-bar-format-global)))))
+  ;; The clock is shown in the tab bar, by `tab-bar-format-global' --
+  ;; see `tab-bar-format' in my-ui-tabs.el.
 
   ;; Clocking in acts on what was aimed at
   ;;
@@ -1505,7 +1500,7 @@ receive notes without being prepared for them in advance."
 ;; everything under it, to be written in -- by me, or by Claude -- and
 ;; written back on C-c C-c.  While it is out the heading cannot change in
 ;; its file, so asking Claude to work on it can change nothing else.  The
-;; place org-moor's noter writes in, and the board's `C-c d' in org-truss.
+;; place org-moor's noter writes in.
 (use-package org-dock
   :straight (org-dock :host github :repo "yoshzucker/org-dock"
                       :files ("*.el"))
@@ -1543,8 +1538,7 @@ receive notes without being prepared for them in advance."
 
   ;; The list of copies is a tabulated list, which evil-collection puts in
   ;; normal state, where RET is `evil-ret' and = `evil-indent'.  It sits in
-  ;; motion state, as the org-truss board does, with RET and = given back
-  ;; and drawing again on `gr'.
+  ;; motion state, with RET and = given back and drawing again on `gr'.
   (evil-set-initial-state 'org-dock-list-mode 'motion)
   (my/define-key
    (:map org-dock-list-mode-map
@@ -1817,97 +1811,118 @@ disagree about what exists: without `my/org-unlisted-directories'."
   :config
   (org-item-tags-mode 1))
 
-;;;; Documents built like a truss
-;; org-truss is for writing that argues for something -- a proposal, an
-;; explanation.  One truss.org per document holds every statement once,
-;; the arguments they form and the structure the reader sees, and the
-;; document is generated from it.  It reads none of the agenda files and
-;; nothing here reads it, so it loads when one of its commands is called.
-(use-package org-truss
-  :straight (org-truss :host github :repo "yoshzucker/org-truss"
-                       :files ("*.el"))
+;;;; Org on the page
+;; An Org file drawn as a page of notes rather than as markup: headings
+;; larger by level, as a rendered Markdown document has them, the text a
+;; size up with air between the lines, kept to a column a line can be read
+;; across, and checkboxes, bullets and the markers of headings drawn as
+;; symbols.  What is typed stays what it was -- `[ ]', `-', `*' -- and the
+;; cursor moves over it as before; only what is drawn changes.  Still in
+;; the fixed-pitch font, so a table and the columns Evil moves by line up.
+;;
+;; org-modern draws the symbols.  The sizes are this buffer's own, by face
+;; remapping, so the agenda, other buffers and the theme keep theirs.
+
+;; The column the text is kept to.  The frame is one column of text wide
+;; until something is docked beside it, so there the page is the window;
+;; on a wider window the text stays this wide, in the middle.
+(use-package olivetti
+  :defer t
+  :config
+  (setq-default olivetti-body-width 72))
+
+;; The mode is defined here, with org-modern, which draws most of it, and
+;; in `:init', so that it is there for the first Org buffer; org-modern
+;; and olivetti load when it is first turned on.
+(use-package org-modern
   :defer t
   :init
-  ;; The board is where a truss file is worked from, so it has a key of its
-  ;; own, t for truss.  On the board `C-c t' is a prefix of the board's.
+  (defvar my/org-page-text-height 1.15
+    "Height of the text in `my/org-page-mode', relative to the default.")
+
+  (defvar my/org-page-heading-heights
+    '((org-document-title . 1.8)
+      (org-level-1 . 1.5)
+      (org-level-2 . 1.3)
+      (org-level-3 . 1.15)
+      (org-level-4 . 1.05))
+    "Heights of the headings in `my/org-page-mode', relative to the text.
+Levels below the last one named are the size of the text.")
+
+  (defvar-local my/org-page--remaps nil
+    "The face remappings `my/org-page-mode' made in this buffer.")
+
+  (defun my/org-page-click (event)
+    "Move to where EVENT clicked, and act on a checkbox or heading marker there.
+A click on a checkbox ticks it; one on a heading's marker folds or
+unfolds the heading.  Anywhere else it only moves point, as a click does."
+    (interactive "e")
+    (mouse-set-point event)
+    (let ((pos (point)))
+      (cond
+       ((save-excursion
+          (beginning-of-line)
+          (and (looking-at org-list-full-item-re)
+               (match-beginning 3)
+               (<= (match-beginning 3) pos (match-end 3))))
+        (org-toggle-checkbox))
+       ((save-excursion
+          (beginning-of-line)
+          (and (looking-at org-outline-regexp)
+               (< pos (match-end 0))))
+        (org-cycle)))))
+
+  (defvar-keymap my/org-page-mode-map
+    "<mouse-1>" #'my/org-page-click)
+
+  (define-minor-mode my/org-page-mode
+    "Draw this Org buffer as a page of notes.
+Headings larger by level, the text larger with more space between the
+lines and kept to `olivetti-body-width' columns, and the markup drawn as
+symbols by `org-modern-mode'.  A click on a checkbox ticks it, and one
+on a heading's marker folds it."
+    :keymap my/org-page-mode-map
+    (mapc #'face-remap-remove-relative my/org-page--remaps)
+    (setq my/org-page--remaps nil)
+    (if my/org-page-mode
+        (progn
+          (push (face-remap-add-relative 'default :height my/org-page-text-height)
+                my/org-page--remaps)
+          (pcase-dolist (`(,face . ,height) my/org-page-heading-heights)
+            (push (face-remap-add-relative face :height height)
+                  my/org-page--remaps))
+          (setq-local line-spacing 0.2)
+          (org-modern-mode 1)
+          (olivetti-mode 1))
+      (kill-local-variable 'line-spacing)
+      (org-modern-mode -1)
+      (olivetti-mode -1)))
+
+  ;; On in every Org buffer, and `C-c v', for view, to see the markup
+  ;; plain when that is what is wanted.
+  (add-hook 'org-mode-hook #'my/org-page-mode)
   (my/define-key
-   (:map global-map :key "C-c t" #'org-truss-board))
+   (:map org-mode-map
+         :after org
+         :key "C-c v" #'my/org-page-mode))
   :config
-  ;; Headings and guidance written into the file in the language the
-  ;; document is thought in.  The board stays English, so on it whatever is
-  ;; Japanese came from truss.org; the identifiers stay English either way.
-  (setq org-truss-language 'ja)
+  ;; Every symbol one column wide in PlemolJP NF, as the characters it
+  ;; replaces are, so lines do not move when a box is ticked.  ○ and ◉,
+  ;; the obvious pair, are two columns and one here, drawn at two sizes.
+  ;; The circles are the Nerd Font's radioboxes (md-radiobox_blank,
+  ;; md-radiobox_marked, md-circle_half_full), each with its space, since
+  ;; these icons are drawn wider than they advance.
+  (setq org-modern-checkbox
+        '((?X . "\U000F043E ") (?- . "\U000F1396 ") (?\s . "\U000F043D ")))
 
-  ;; A document's directory is a project of its own, by the `.project' that
-  ;; `project-vc-extra-root-markers' names (my-files-vc.el): so Claude, which
-  ;; claude-code-ide starts at the project's root, starts beside truss.org,
-  ;; its CLAUDE.md and its sources/, wherever the directory lies.
-  (setq org-truss-project-file ".project")
+  ;; The defaults put `-' as an en dash, two columns here.
+  (setq org-modern-list '((?- . "•") (?+ . "◦") (?* . "•")))
 
-  ;; A truss file here is mostly made to understand something told only in
-  ;; scraps -- a procedure no one wrote down whole -- and is read on the
-  ;; board, seldom exported.  So Message is its parts, regrouped by an axis
-  ;; when they need to be, and Structure only includes Message whole: ready
-  ;; to export, with nothing of Subject to include.
-  (setq org-truss-new-divisions
-        '((brief :patterns ((breakdown . reader-question-response-constraints)))
-          (subject :patterns ((breakdown . parts))
-                   :members ((part :patterns ((breakdown . parts)))))
-          (message :patterns ((breakdown . parts)))
-          (structure :patterns ((breakdown . parts))
-                     :members ((part :include message)))))
-
-  ;; The marks of a simple and a compound truss come from the Nerd Font the
-  ;; board is drawn in (PlemolJP NF), both one column wide: the outlined
-  ;; triangle (md-triangle_outline) and the filled pyramid (md-pyramid),
-  ;; which tells itself apart at a glance.  The defaults, △ ▲, would take
-  ;; two columns each here, as East Asian ambiguous characters do.
-  (setq org-truss-board-truss-marks
-        '((simple . "\U000F0537") (compound . "\U000F1952")))
-
-  ;; Whether a quote was found in its source: a circled check
-  ;; (md-check_circle_outline) when it was, a circled cross
-  ;; (md-close_circle_outline) when it was not, and a circled question
-  ;; mark (md-help_circle_outline) when the source could not be read.
-  ;; These icons advance one column but are drawn about one and a half
-  ;; wide, as Nerd Fonts draw them to be followed by a space; each is
-  ;; given its space, or it covers the character after it.
-  (setq org-truss-board-quote-marks
-        '((found . "\U000F05E1 ") (missing . "\U000F015A ") (unchecked . "\U000F0625 ")))
-
-  ;; What the member a line's words link to is, just before them: a chain
-  ;; link (md-link) before its part, with its space, as the quote marks
-  ;; are; then the roles down to it, a plain › between them, as in
-  ;; Message›Interpretation›Part.
-  (setq org-truss-board-where-marks
-        '((link . "\U000F0337 ") (step . "›")))
-
-  ;; The board binds few keys of its own -- RET TAB S-TAB o m x ? g -- and
-  ;; its other commands wait to be laid out again, called by name till then.
-  ;; Its own o m x are keys normal state would take first but motion
-  ;; state leaves alone, so the board sits in motion state and moves as
-  ;; every other buffer does: j k, gg G, / n, C-d C-u, C-w, w, v y.  Motion
-  ;; state takes four keys the board needs, given back as Org and Vim have
-  ;; them: RET opens the heading in this window; TAB, which is C-i and so
-  ;; `evil-jump-forward', cycles the line as TAB cycles a heading in Org,
-  ;; and S-TAB the whole board; g is a prefix, so drawing again is `gr'; and
-  ;; z is one too, so folding one line without the cycle is `za', as a fold
-  ;; is anywhere.  `C-c d' takes the line's heading out by org-dock, as it
-  ;; takes the heading at point in Org.  Motion state keeps ? for searching
-  ;; backward, over the board's own ?, so what a line is for is `C-c t ?'.
-  ;; The foot of the board reads the keys where it is drawn and says so.
-  (evil-set-initial-state 'org-truss-board-mode 'motion)
-  (my/define-key
-   (:map org-truss-board-mode-map
-         :state motion
-         :key
-         "RET" #'org-truss-board-visit
-         "TAB" #'org-truss-board-cycle
-         "<backtab>" #'org-truss-board-cycle-all
-         "C-c d" #'org-truss-board-edit
-         "C-c t ?" #'org-truss-board-guide
-         "gr" #'org-truss-board-redraw
-         "za" #'org-truss-board-fold)))
+  ;; A heading's marker says whether it is folded, as the chevron beside a
+  ;; heading of most outliners does (md-chevron_right, md-chevron_down).
+  ;; One pair for every level: the size already tells the levels apart.
+  (setq org-modern-star 'fold
+        org-modern-fold-stars '(("\U000F0142" . "\U000F0140"))))
 
 (provide 'my-app-org)
 ;;; my-app-org.el ends here

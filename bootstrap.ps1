@@ -1001,9 +1001,9 @@ function Setup-DevPackages {
         "org-calsync",
         "org-convect",
         "org-dayflow",
-        "org-truss",
         "org-moor",
         "sill",
+        "jamb",
         "gensho-theme",
         "rustcity-theme"
     )

@@ -68,7 +68,7 @@
   ;; As wide as the text is, rather than the default hundred, which is more
   ;; than a frame of this configuration is wide to begin with.  The window
   ;; is docked to the right, so the frame takes its two-column shape to make
-  ;; room -- see `my/frame--adjust-for-docking' in my-ui-frame.el -- and
+  ;; room -- see `my/frame-adjust-for-docking' in my-ui-frame.el -- and
   ;; this number is then how that width is divided: one column of text each.
   (setq claude-code-ide-window-width 81)
 
@@ -87,7 +87,7 @@
   ;; Write tool.  When the changes are many, or look mechanical, Claude
   ;; reaches for the shell instead: a python script, perl -i.  Such a change
   ;; lands in the file unseen, auto-revert picks it up, and nothing was ever
-  ;; shown.  That is how a whole round of edits to a truss.org went in.  So
+  ;; shown.  That is how a whole round of edits to an Org file went in.  So
   ;; the prompt rules the shell out for writing files, and leaves it for
   ;; running the project's own tools that write them.
   ;;

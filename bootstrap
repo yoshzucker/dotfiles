@@ -344,10 +344,10 @@ setup_dev_packages() {
       org-calsync \
       org-convect \
       org-dayflow \
-      org-truss \
       org-moor \
       org-item-tags \
       sill \
+      jamb \
       gensho-theme \
       rustcity-theme
   do

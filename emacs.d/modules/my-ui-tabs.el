@@ -11,6 +11,21 @@
   :config
   (tab-bar-mode 1)
 
+  ;; The whole row, in one place.  At its two ends the buttons of the side
+  ;; panels (my-ui-panels.el), which draw nothing until `jamb-mode' is on,
+  ;; and are autoloaded, so naming them here loads nothing.  Before the
+  ;; right one, `global-mode-string', which is where the clock of
+  ;; org-clock is shown (its colours and left-edge slant live in
+  ;; my-ui-face.el).
+  (setq tab-bar-format '(jamb-format-left
+                         tab-bar-format-history
+                         tab-bar-format-tabs
+                         tab-bar-separator
+                         tab-bar-format-add-tab
+                         tab-bar-format-align-right
+                         tab-bar-format-global
+                         jamb-format-right))
+
   (my/define-key
    (:map evil-motion-state-map
          :key

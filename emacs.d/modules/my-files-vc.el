@@ -103,7 +103,7 @@
 ;; A project is also a directory that says it is one.
 ;;
 ;; project.el knows a project by its repository, and a directory of notes
-;; may have none -- an org-truss document's, say.  There `project-current'
+;; may have none -- a document's own directory, say.  There `project-current'
 ;; answers nil, and whatever asks for the project asks in vain --
 ;; claude-code-ide above all, which starts Claude at the project's root and
 ;; tells it which file is open, and where the cursor is, only for files
