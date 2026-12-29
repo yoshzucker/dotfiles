@@ -138,11 +138,53 @@ Picked from a menu, this asks with the system's own file dialog."
         ["Open in Other Window" dired-jump-other-window t]))))
   menu)
 
+;; A file clicked on in Dired can be moved to the Trash.  The click does not
+;; move point, so the command goes to the file clicked on itself.  The marked
+;; files go together only when the one clicked on is among them; otherwise
+;; just that one goes.  Always the Trash, so a slip of the mouse can be
+;; undone; D keeps to `delete-by-moving-to-trash'.
+(defvar dired-marker-char)
+(declare-function dired-get-filename "dired")
+(declare-function dired-do-delete "dired")
+
+(defun my/dired-trash-at (buffer pos)
+  "Menu label and command that move the file at POS in BUFFER to the Trash.
+Nil when there is no file at POS."
+  (with-current-buffer buffer
+    (save-excursion
+      (goto-char pos)
+      (when (dired-get-filename nil t)
+        (let ((marked (eq (char-after (line-beginning-position))
+                          dired-marker-char)))
+          (cons (if marked "Move Marked Files to Trash" "Move to Trash")
+                (lambda ()
+                  (interactive)
+                  (with-current-buffer buffer
+                    (goto-char pos)
+                    (let ((delete-by-moving-to-trash t))
+                      (dired-do-delete (unless marked 1)))))))))))
+
+(defun my/context-menu-dired-trash (menu click)
+  "Add an item to MENU that moves the file at CLICK in Dired to the Trash."
+  (let* ((posn (and click (event-start click)))
+         (window (and posn (posn-window posn)))
+         (pos (and posn (posn-point posn)))
+         (buffer (and (windowp window) (window-buffer window)))
+         (item (and buffer (integerp pos)
+                    (eq (buffer-local-value 'major-mode buffer) 'dired-mode)
+                    (my/dired-trash-at buffer pos))))
+    (when item
+      (define-key-after menu [my-dired-trash-separator] menu-bar-separator)
+      (define-key-after menu [my-dired-trash]
+        `(menu-item ,(car item) ,(cdr item)))))
+  menu)
+
 ;; Register so the visual order top-to-bottom is Frame, Window, File, Buffer,
-;; Dired.
+;; Dired, and Move to Trash last.
 ;; `add-hook' prepends by default and hooks run in list order; each function
 ;; appends its submenu, so registering in reverse gives the desired order.
-(dolist (fn '(my/context-menu-dired
+(dolist (fn '(my/context-menu-dired-trash
+              my/context-menu-dired
               my/context-menu-buffer
               my/context-menu-file
               my/context-menu-window

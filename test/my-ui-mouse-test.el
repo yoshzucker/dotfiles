@@ -11,12 +11,13 @@
 (require 'cl-lib)
 (require 'easymenu)
 (require 'my-test)
+(require 'dired)
 
 (defvar recentf-list)
 
 (defvar my-ui-mouse-test--loaded
   (my-test-load (my-test-module "my-ui-mouse")
-                "\\`(def[a-z]+ my/\\(?:context-menu-\\|open-file-by-dialog\\)")
+                "\\`(def[a-z]+ my/\\(?:context-menu-\\|open-file-by-dialog\\|dired-trash-at\\)")
   "How many of the definitions under test the module gave up.")
 
 (defun my-ui-mouse-test--entries (function)
@@ -80,6 +81,72 @@
                               (number-sequence 1 100))))
     (should (= my/context-menu-list-length
                (length (my/context-menu-recent-files))))))
+
+;; The Trash in these tests is a directory of their own.  The system's own
+;; Trash, where there is one, is put in its place: `move-file-to-trash' asks
+;; it before `trash-directory'.
+(defmacro my-ui-mouse-test--in-dired (names &rest body)
+  "Run BODY in Dired on a directory `dir' holding files NAMES.
+Files moved to the Trash land in `trash-directory'."
+  (declare (indent 1))
+  `(my-ui-mouse-test--with-files ,names
+     (let* ((trash-directory (make-temp-file "trash" t))
+            (dired-deletion-confirmer #'always)
+            (dired-buffer (dired-noselect dir)))
+       (unwind-protect
+           (cl-letf (((symbol-function 'system-move-file-to-trash)
+                      (lambda (file)
+                        (rename-file file (file-name-as-directory
+                                           trash-directory)))))
+             (with-current-buffer dired-buffer ,@body))
+         (kill-buffer dired-buffer)
+         (delete-directory trash-directory t)))))
+
+(defun my-ui-mouse-test--pos-of (name)
+  "Where the file NAME is listed in this Dired buffer."
+  (save-excursion
+    (dired-goto-file (expand-file-name name default-directory))
+    (point)))
+
+(ert-deftest my-ui-mouse-test-the-file-clicked-on-goes-to-the-trash ()
+  (my-ui-mouse-test--in-dired '("one" "two")
+    (goto-char (my-ui-mouse-test--pos-of "two"))
+    (let ((item (my/dired-trash-at (current-buffer)
+                                   (my-ui-mouse-test--pos-of "one"))))
+      (should (equal "Move to Trash" (car item)))
+      (funcall (cdr item)))
+    (should-not (file-exists-p (expand-file-name "one" dir)))
+    (should (file-exists-p (expand-file-name "two" dir)))
+    (should (directory-files trash-directory nil "one"))))
+
+(ert-deftest my-ui-mouse-test-the-marked-files-go-when-one-of-them-is-clicked ()
+  (my-ui-mouse-test--in-dired '("one" "two" "three")
+    (dolist (name '("one" "two"))
+      (goto-char (my-ui-mouse-test--pos-of name))
+      (dired-mark 1))
+    (let ((item (my/dired-trash-at (current-buffer)
+                                   (my-ui-mouse-test--pos-of "two"))))
+      (should (equal "Move Marked Files to Trash" (car item)))
+      (funcall (cdr item)))
+    (should-not (file-exists-p (expand-file-name "one" dir)))
+    (should-not (file-exists-p (expand-file-name "two" dir)))
+    (should (file-exists-p (expand-file-name "three" dir)))
+    (should (equal '("one" "two")
+                   (directory-files trash-directory nil "\\`[^.]")))))
+
+(ert-deftest my-ui-mouse-test-an-unmarked-file-goes-alone ()
+  (my-ui-mouse-test--in-dired '("one" "two")
+    (goto-char (my-ui-mouse-test--pos-of "one"))
+    (dired-mark 1)
+    (funcall (cdr (my/dired-trash-at (current-buffer)
+                                     (my-ui-mouse-test--pos-of "two"))))
+    (should (file-exists-p (expand-file-name "one" dir)))
+    (should-not (file-exists-p (expand-file-name "two" dir)))
+    (should (directory-files trash-directory nil "two"))))
+
+(ert-deftest my-ui-mouse-test-no-trash-item-off-a-file ()
+  (my-ui-mouse-test--in-dired '("one")
+    (should-not (my/dired-trash-at (current-buffer) (point-min)))))
 
 (provide 'my-ui-mouse-test)
 
