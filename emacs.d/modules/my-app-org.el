@@ -1816,7 +1816,8 @@ disagree about what exists: without `my/org-unlisted-directories'."
 ;; headings larger by level, as a rendered Markdown document has them, the
 ;; text a size up with air between the lines, wrapped at the edge of the
 ;; window, checkboxes, bullets and the markers of headings drawn as
-;; symbols, and a heading's tags at the right edge.  What is typed stays
+;; symbols, todo keywords, priorities and tags as labels a size smaller
+;; than their heading, and a heading's tags at the right edge.  What is typed stays
 ;; what it was -- `[ ]', `-', `*' -- and the cursor moves over it as
 ;; before; only what is drawn changes.  Still in the fixed-pitch font, so
 ;; a table and the columns Evil moves by line up.
@@ -1922,8 +1923,77 @@ Only on a heading or an item; for the keyword `my/org-rendered-mode' adds."
                     (- right (,(my/org-rendered--pixel-width tags)))))))))
     nil)
 
-  (defvar-local my/org-rendered--tags-keyword nil
-    "The font-lock keyword `my/org-rendered-mode' added to align tags.")
+  (defvar-local my/org-rendered--keywords nil
+    "The font-lock keywords `my/org-rendered-mode' added.")
+
+  ;; A todo keyword, a priority and a tag are labels, of a few values
+  ;; known beforehand: drawn a size smaller than their heading, filled as
+  ;; the theme has them, italic, and a todo keyword and a priority bold.
+  ;; Each is the theme's face with these added, by face remapping.
+  (defvar my/org-rendered-label-faces
+    '((org-modern-todo :weight bold :slant italic)
+      (org-modern-done :weight bold :slant italic)
+      (org-modern-priority :weight bold :slant italic)
+      ;; Keywords of `org-modern-todo-faces'.
+      (my/org-ongo :weight bold :slant italic)
+      (my/org-wait :weight bold :slant italic)
+      (org-modern-tag :slant italic))
+    "Faces of the labels in `my/org-rendered-mode', and what is added to each.
+Each is (FACE . ATTRIBUTES).")
+
+  ;; org-modern gives a label its own face in place of the heading's, so
+  ;; a label is a size smaller than the text, not than its heading.  The
+  ;; heading's face is put back under whatever on the heading lacks it,
+  ;; and a label is then a size smaller than its heading.  Not where it
+  ;; has it already: a face's height is relative, and twice is larger.
+  (defun my/org-rendered--heading-size ()
+    "Put the heading's face under what lacks it on the heading just matched.
+For the keyword `my/org-rendered-mode' adds."
+    (let* ((level (org-reduced-level (- (match-end 1) (match-beginning 1))))
+           (face (nth (% (1- level) org-n-level-faces) org-level-faces))
+           (pos (match-end 1))
+           (end (match-end 0)))
+      (while (< pos end)
+        (let ((next (next-single-property-change pos 'face nil end))
+              (faces (ensure-list (get-text-property pos 'face))))
+          (unless (memq face faces)
+            (add-face-text-property pos next face t))
+          (setq pos next))))
+    nil)
+
+  ;; A timestamp is a value to be read, not a label: drawn the size of
+  ;; the line, filled as the theme has it, italic.  org-modern makes its
+  ;; face a label's, by inheriting it, and a remapping added to a face
+  ;; cannot take an inherited size away, only multiply it, so each is
+  ;; given here a definition of its own: the colours the theme shows,
+  ;; without the label's size.  The fill is written as the foreground and
+  ;; swapped by `:inverse-video', as the theme writes a todo keyword's, so
+  ;; that it stays on the line `hl-line' marks, which replaces a
+  ;; background and nothing else.  The colours are the theme's when the
+  ;; mode was turned on, and taken again when a theme is enabled.
+  (defvar my/org-rendered-date-faces
+    '(org-modern-date-active org-modern-time-active
+      org-modern-date-inactive org-modern-time-inactive)
+    "Faces of timestamps, drawn in `my/org-rendered-mode' the size of the line.")
+
+  (defun my/org-rendered--date-faces ()
+    "Give this buffer's `my/org-rendered-date-faces' the theme's colours, italic.
+The fill as the foreground, swapped by `:inverse-video'."
+    (dolist (face my/org-rendered-date-faces)
+      (when (facep face)
+        (let ((foreground (face-foreground face nil t))
+              (background (face-background face nil t)))
+          (face-remap-set-base
+           face `(,@(and background `(:foreground ,background))
+                  ,@(and foreground `(:background ,foreground))
+                  :inverse-video t :slant italic))))))
+
+  (defun my/org-rendered--date-faces-everywhere (&rest _)
+    "Take the theme's colours for timestamps again in every rendered buffer."
+    (dolist (buffer (buffer-list))
+      (with-current-buffer buffer
+        (when (bound-and-true-p my/org-rendered-mode)
+          (my/org-rendered--date-faces)))))
 
   (defvar-keymap my/org-rendered-mode-map
     "<mouse-1>" #'my/org-rendered-click)
@@ -1932,8 +2002,9 @@ Only on a heading or an item; for the keyword `my/org-rendered-mode' adds."
     "Draw this Org buffer as a rendered document, the markup left as typed.
 Headings larger by level, the text larger with more space between the
 lines and wrapped at the edge of the window by `visual-line-mode', the
-markup drawn as symbols by `org-modern-mode', and the tags of a heading
-or an item ending at the right edge.  A click on a checkbox ticks it,
+markup drawn as symbols by `org-modern-mode', todo keywords, priorities
+and tags as labels a size smaller than their heading, and the tags of a
+heading or an item ending at the right edge.  A click on a checkbox ticks it,
 and one on a heading's marker folds it.  Off, the markup is drawn plain."
     :keymap my/org-rendered-mode-map
     (mapc #'face-remap-remove-relative my/org-rendered--remaps)
@@ -1944,10 +2015,11 @@ and one on a heading's marker folds it.  Off, the markup is drawn plain."
                 my/org-rendered--remaps)
           ;; No border on org-modern's labels.  It draws one in the colour
           ;; of the surface, which stays behind as a frame on the line
-          ;; `hl-line' marks; the fill alone tells a label, as the theme has
-          ;; it.  Here rather than on the face, since org-modern sets the
-          ;; border again each time it is turned on.
-          (push (face-remap-add-relative 'org-modern-label :box nil)
+          ;; `hl-line' marks.  Here rather than on the face, since
+          ;; org-modern sets the border again each time it is turned on.
+          ;; And the font's own width: PlemolJP has no condensed face, and
+          ;; asked for one bold, Emacs finds no bold and draws it regular.
+          (push (face-remap-add-relative 'org-modern-label :box nil :width 'normal)
                 my/org-rendered--remaps)
           (pcase-dolist (`(,face . ,height) my/org-rendered-heading-heights)
             (push (face-remap-add-relative face :height height)
@@ -1962,14 +2034,24 @@ and one on a heading's marker folds it.  Off, the markup is drawn plain."
           (setq-local word-wrap-by-category t)
           (visual-line-mode 1)
           (org-modern-mode 1)
-          ;; After org-modern's, so the tags are measured as it draws them.
-          (setq my/org-rendered--tags-keyword
-                `((,(concat "\\([ \t]+\\)\\(:\\(?:" org-tag-re ":\\)+\\)[ \t]*$")
+          ;; Once org-modern, loaded by its mode, has defined its faces.
+          (my/org-rendered--date-faces)
+          (pcase-dolist (`(,face . ,attributes) my/org-rendered-label-faces)
+            (when (facep face)
+              (push (apply #'face-remap-add-relative face attributes)
+                    my/org-rendered--remaps)))
+          ;; After org-modern's, so a label has its face to put the
+          ;; heading's under, and the tags are measured as they are drawn.
+          (setq my/org-rendered--keywords
+                `(("^\\(\\*+\\)\\(?: .*\\)?$"
+                   (0 (my/org-rendered--heading-size)))
+                  (,(concat "\\([ \t]+\\)\\(:\\(?:" org-tag-re ":\\)+\\)[ \t]*$")
                    (0 (my/org-rendered--align-tags)))))
-          (font-lock-add-keywords nil my/org-rendered--tags-keyword 'append)
+          (font-lock-add-keywords nil my/org-rendered--keywords 'append)
           (font-lock-flush))
-      (font-lock-remove-keywords nil my/org-rendered--tags-keyword)
-      (setq my/org-rendered--tags-keyword nil)
+      (font-lock-remove-keywords nil my/org-rendered--keywords)
+      (setq my/org-rendered--keywords nil)
+      (mapc #'face-remap-reset-base my/org-rendered-date-faces)
       (kill-local-variable 'line-spacing)
       (kill-local-variable 'word-wrap-by-category)
       (unless my/org-rendered--visual-line
@@ -1979,11 +2061,19 @@ and one on a heading's marker folds it.  Off, the markup is drawn plain."
   ;; On in every Org buffer, and `C-c v', for view, to switch between the
   ;; rendered document and the markup plain.
   (add-hook 'org-mode-hook #'my/org-rendered-mode)
+  (add-hook 'enable-theme-functions #'my/org-rendered--date-faces-everywhere)
   (my/define-key
    (:map org-mode-map
          :after org
          :key "C-c v" #'my/org-rendered-mode))
   :config
+  ;; Each keyword in the colour Org gives it, as `org-todo-keyword-faces'
+  ;; has it; org-modern does not read that, and draws every open keyword
+  ;; in `org-todo''s.
+  (setq org-modern-todo-faces
+        '(("ONGO" . my/org-ongo)
+          ("WAIT" . my/org-wait)))
+
   ;; Every symbol one column wide in PlemolJP NF, as the characters it
   ;; replaces are, so lines do not move when a box is ticked.  ○ and ◉,
   ;; the obvious pair, are two columns and one here, drawn at two sizes.
