@@ -33,9 +33,26 @@ about three pixels under the middle of the tab bar at a height of 140.
 Chosen by eye on the screen, between 0.05, still low, and 0.15, which
 centres the icon in the row but sets it above the text beside it.")
 
-  (defun my/jamb-label (icon)
-    "A panel button showing ICON, raised to the middle of the row."
-    (concat " " (propertize icon 'display `(raise ,my/jamb-icon-raise)) " "))
+  (defconst my/jamb-icon-overhang 0.654
+    "How far past its advance a panel button's icon is drawn, in columns.
+The four codicons advance 500 units in PlemolJP NF, half its em of
+1000, and are drawn from 0 to 827: 327 units, 0.654 of a column, go
+over to the right.  Read from the glyph's bounding box in the TTF.")
+
+  (defun my/jamb-label (icon &optional side)
+    "A panel button showing ICON, raised to the middle of the row.
+With SIDE `right', space as wide as what the icon draws over the space
+after it is added, so the button stands as far from the frame's right
+edge as the left one stands from its left: the left one's gap is the
+space before its icon, which nothing draws over.  It is added after
+that space, not in its place: a space made by a `display' spec has its
+background painted over the part of the icon on it, and only the icon's
+left half is seen until the mouse is on the button.  A space character
+lets the icon be drawn over it."
+    (concat " " (propertize icon 'display `(raise ,my/jamb-icon-raise)) " "
+            (when (eq side 'right)
+              (propertize " " 'display
+                          `(space :width ,my/jamb-icon-overhang)))))
 
   ;;;; Files, on the left
 
@@ -135,8 +152,8 @@ called in a `save-window-excursion' and the panel shows what they return."
 
   (defun my/jamb-right-panel ()
     "The panel `my/jamb-right' names, as an entry of `jamb-panels'."
-    (let ((closed (my/jamb-label "\uEC00"))
-          (open (my/jamb-label "\uEBF4")))
+    (let ((closed (my/jamb-label "\uEC00" 'right))
+          (open (my/jamb-label "\uEBF4" 'right)))
       (pcase my/jamb-right
         ('claude
          (list :name 'claude :side 'right :label closed :label-shown open
