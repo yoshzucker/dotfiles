@@ -1927,17 +1927,20 @@ Only on a heading or an item; for the keyword `my/org-rendered-mode' adds."
     "The font-lock keywords `my/org-rendered-mode' added.")
 
   ;; A todo keyword, a priority and a tag are labels, of a few values
-  ;; known beforehand: drawn a size smaller than their heading, filled as
-  ;; the theme has them, italic, and a todo keyword and a priority bold.
-  ;; Each is the theme's face with these added, by face remapping.
+  ;; known beforehand, and a progress bar is drawn as one: a size smaller
+  ;; than their heading, filled and weighted as the theme has them, and
+  ;; italic.  Each is the theme's face with the slant added, by face
+  ;; remapping.
   (defvar my/org-rendered-label-faces
-    '((org-modern-todo :weight bold :slant italic)
-      (org-modern-done :weight bold :slant italic)
-      (org-modern-priority :weight bold :slant italic)
+    '((org-modern-todo :slant italic)
+      (org-modern-done :slant italic)
+      (org-modern-priority :slant italic)
       ;; Keywords of `org-modern-todo-faces'.
-      (my/org-ongo :weight bold :slant italic)
-      (my/org-wait :weight bold :slant italic)
-      (org-modern-tag :slant italic))
+      (my/org-modern-ongo :slant italic)
+      (my/org-modern-wait :slant italic)
+      (org-modern-tag :slant italic)
+      (org-modern-progress-complete :slant italic)
+      (org-modern-progress-incomplete :slant italic))
     "Faces of the labels in `my/org-rendered-mode', and what is added to each.
 Each is (FACE . ATTRIBUTES).")
 
@@ -1962,34 +1965,38 @@ For the keyword `my/org-rendered-mode' adds."
     nil)
 
   ;; A timestamp is a value to be read, not a label: drawn the size of
-  ;; the line, filled as the theme has it, italic.  org-modern makes its
-  ;; face a label's, by inheriting it, and a remapping added to a face
-  ;; cannot take an inherited size away, only multiply it, so each is
-  ;; given here a definition of its own: the colours the theme shows,
-  ;; without the label's size.  The fill is written as the foreground and
-  ;; swapped by `:inverse-video', as the theme writes a todo keyword's, so
-  ;; that it stays on the line `hl-line' marks, which replaces a
-  ;; background and nothing else.  The colours are the theme's when the
-  ;; mode was turned on, and taken again when a theme is enabled.
+  ;; the line, in the colour the theme gives its text, italic, with no
+  ;; fill.  An active one, a plan, is bold; an inactive one, a record, is
+  ;; not, and the weight is all that tells them apart -- normal written
+  ;; out, so that in a heading it is not the heading's bold.
+  ;;
+  ;; org-modern makes its face a label's, by inheriting it, and a
+  ;; remapping added to a face cannot take an inherited size away, only
+  ;; multiply it, so each is given here a definition of its own: the
+  ;; text's foreground, without the label's size and fill.  The colour is
+  ;; the theme's when the mode was turned on, and taken again when a
+  ;; theme is enabled.
   (defvar my/org-rendered-date-faces
-    '(org-modern-date-active org-modern-time-active
-      org-modern-date-inactive org-modern-time-inactive)
-    "Faces of timestamps, drawn in `my/org-rendered-mode' the size of the line.")
+    '((org-modern-date-active :weight bold)
+      (org-modern-time-active :weight bold)
+      (org-modern-date-inactive :weight normal)
+      (org-modern-time-inactive :weight normal))
+    "Faces of timestamps, drawn in `my/org-rendered-mode' the size of the line.
+Each is (FACE . ATTRIBUTES): FACE has the foreground of `default',
+italic, and ATTRIBUTES added.")
 
   (defun my/org-rendered--date-faces ()
-    "Give this buffer's `my/org-rendered-date-faces' the theme's colours, italic.
-The fill as the foreground, swapped by `:inverse-video'."
-    (dolist (face my/org-rendered-date-faces)
-      (when (facep face)
-        (let ((foreground (face-foreground face nil t))
-              (background (face-background face nil t)))
+    "Give this buffer's `my/org-rendered-date-faces' the text's foreground.
+Italic, with no background."
+    (let ((foreground (face-foreground 'default nil t)))
+      (pcase-dolist (`(,face . ,attributes) my/org-rendered-date-faces)
+        (when (facep face)
           (face-remap-set-base
-           face `(,@(and background `(:foreground ,background))
-                  ,@(and foreground `(:background ,foreground))
-                  :inverse-video t :slant italic))))))
+           face `(,@(and foreground `(:foreground ,foreground))
+                  :slant italic ,@attributes))))))
 
   (defun my/org-rendered--date-faces-everywhere (&rest _)
-    "Take the theme's colours for timestamps again in every rendered buffer."
+    "Take the theme's text colour for timestamps again in every rendered buffer."
     (dolist (buffer (buffer-list))
       (with-current-buffer buffer
         (when (bound-and-true-p my/org-rendered-mode)
@@ -2051,7 +2058,7 @@ and one on a heading's marker folds it.  Off, the markup is drawn plain."
           (font-lock-flush))
       (font-lock-remove-keywords nil my/org-rendered--keywords)
       (setq my/org-rendered--keywords nil)
-      (mapc #'face-remap-reset-base my/org-rendered-date-faces)
+      (mapc #'face-remap-reset-base (mapcar #'car my/org-rendered-date-faces))
       (kill-local-variable 'line-spacing)
       (kill-local-variable 'word-wrap-by-category)
       (unless my/org-rendered--visual-line
@@ -2071,8 +2078,8 @@ and one on a heading's marker folds it.  Off, the markup is drawn plain."
   ;; has it; org-modern does not read that, and draws every open keyword
   ;; in `org-todo''s.
   (setq org-modern-todo-faces
-        '(("ONGO" . my/org-ongo)
-          ("WAIT" . my/org-wait)))
+        '(("ONGO" . my/org-modern-ongo)
+          ("WAIT" . my/org-modern-wait)))
 
   ;; Every symbol one column wide in PlemolJP NF, as the characters it
   ;; replaces are, so lines do not move when a box is ticked.  ○ and ◉,

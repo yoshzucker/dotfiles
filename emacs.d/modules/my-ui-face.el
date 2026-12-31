@@ -92,6 +92,17 @@ Themes without an entry simply leave previous settings as-is.")
 (defface my/org-wait '((t (:inverse-video t :inherit font-lock-comment-face)))
   "WAIT todo keyword face.")
 
+;; ONGO and WAIT as labels in `org-modern-mode', bold as the theme's
+;; TODO label is, and filled with the keyword's own colour.  Not
+;; `org-modern-todo' inherited: org-modern puts `org-modern-label' under a
+;; keyword's face itself, and the label's height, relative, taken twice
+;; is smaller.
+(defface my/org-modern-ongo '((t (:inherit my/org-ongo :weight bold)))
+  "ONGO label in `org-modern-mode'.")
+
+(defface my/org-modern-wait '((t (:inherit my/org-wait :weight bold)))
+  "WAIT label in `org-modern-mode'.")
+
 (defface my/mode-line-over '((t ()))
   "Overrunning clock face.")
 
