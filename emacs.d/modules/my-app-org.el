@@ -2103,5 +2103,99 @@ and one on a heading's marker folds it.  Off, the markup is drawn plain."
   (setq org-modern-star 'fold
         org-modern-fold-stars '(("\U000F0142" . "\U000F0140"))))
 
+;;;; memex's history
+;; memex is written to by hand and by agents -- Claude Code, and others that
+;; reach the files by other ways -- and is rewritten as much as added to, so
+;; Git keeps what was there before.  Everything changed is committed once an
+;; hour, by whoever wrote it; an hour is the most that can be overwritten
+;; before it is kept.
+;;
+;; From Emacs rather than launchd: memex is under ~/Documents, which macOS
+;; lets Emacs into and refuses a job launchd starts, unless sh or git is
+;; given access to every file.  A git Emacs starts is let in with it.  So
+;; nothing is committed while Emacs is not running; what changed meanwhile
+;; goes in the next commit.
+;;
+;; Only where it is turned on, in the repository's own configuration:
+;;
+;;   git -C ~/Documents/memex config memex.autocommit true
+;;
+;; That configuration is in the history, kept outside iCloud, so it holds
+;; for this machine's history of memex and no other: not for a machine that
+;; syncs the same memex, nor for a memex elsewhere, nor for one made again.
+;; Turned on in a repository with no commit, the next commit is its first.
+(defvar my/memex-commit-interval 3600
+  "Seconds between the commits of memex's changes.")
+
+(defvar my/memex-commit-timer nil
+  "The timer that commits memex's changes.")
+
+(defun my/memex--git (dir args then &optional otherwise)
+  "Run git with ARGS in DIR; call THEN with its output if it succeeds.
+If it fails, call OTHERWISE with its output, or without OTHERWISE say
+the failure in the echo area, with what git said."
+  (let ((default-directory dir)
+        (buffer (generate-new-buffer " *memex-git*")))
+    (make-process
+     :name "memex-git"
+     :buffer buffer
+     :command (cons "git" args)
+     :connection-type 'pipe
+     :noquery t
+     :sentinel
+     (lambda (process _event)
+       (unless (process-live-p process)
+         (let ((output (with-current-buffer buffer (buffer-string))))
+           (kill-buffer buffer)
+           (cond ((zerop (process-exit-status process))
+                  (funcall then output))
+                 (otherwise (funcall otherwise output))
+                 (t (message "memex: git %s failed: %s"
+                             (car args) (string-trim output))))))))))
+
+(defun my/memex-commit-message (files)
+  "The message for a commit of FILES, the paths changed."
+  (let ((shown (seq-take files 3))
+        (more (- (length files) 3)))
+    (concat "Update " (string-join shown ", ")
+            (when (> more 0) (format " and %d more" more)))))
+
+(defun my/memex-commit (&optional dir then)
+  "Commit every change in memex, or in DIR; then call THEN, if given.
+Only where DIR is a repository with `memex.autocommit' turned on in its
+own configuration; elsewhere nothing is done."
+  (interactive)
+  (let ((dir (file-name-as-directory (expand-file-name (or dir org-directory))))
+        (then (or then #'ignore)))
+    (if (not (file-exists-p (expand-file-name ".git" dir)))
+        (funcall then)
+      (my/memex--git
+       dir '("config" "--local" "--bool" "--get" "memex.autocommit")
+       (lambda (value)
+         (if (not (equal (string-trim value) "true"))
+             (funcall then)
+           (my/memex--git
+            dir '("add" "--all")
+            (lambda (_)
+              (my/memex--git
+               dir '("diff" "--cached" "--name-only" "-z")
+               (lambda (output)
+                 (let ((files (split-string output "\0" t)))
+                   (if (null files)
+                       (funcall then)
+                     (my/memex--git
+                      dir (list "commit" "--quiet" "--message"
+                                (my/memex-commit-message files))
+                      (lambda (_) (funcall then)))))))))))
+       ;; Not set at all is git's failure, and is off.
+       (lambda (_) (funcall then))))))
+
+(unless noninteractive
+  (when (timerp my/memex-commit-timer)
+    (cancel-timer my/memex-commit-timer))
+  (setq my/memex-commit-timer
+        (run-at-time my/memex-commit-interval my/memex-commit-interval
+                     #'my/memex-commit)))
+
 (provide 'my-app-org)
 ;;; my-app-org.el ends here
