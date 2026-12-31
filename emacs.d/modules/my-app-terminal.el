@@ -74,6 +74,17 @@
        ("ghostel-openconsole-x86_64-windows-x64.exe"
         . "47828c3fe080212f69dfdb39ab3673170fcc7445924c76fe003cefd18247dd5d")
        ("ghostel-openconsole-x86_64-windows-arm64.exe"
+        . "29cb3a9471c5b13bfb3ac812043e496199ba776ced1c5e14d30cb1234433a437"))
+      ("0.69.0"
+       ("ghostel-module-aarch64-macos.dylib"
+        . "1c6617cfb2a8bcae3c1a26a8045bbe4867b9639df78645e2009edc78ba83ed26")
+       ("ghostel-module-x86_64-windows.dll"
+        . "937b69b73a87fc591fe4649eb9a2ed1bf4595027e4e3fb426376d0807e895747")
+       ("ghostel-conpty-x86_64-windows.dll"
+        . "c46dcd04f52b97f6a8cf53e8f547c85a821660bed18de2b3344afcd4a8389ad6")
+       ("ghostel-openconsole-x86_64-windows-x64.exe"
+        . "47828c3fe080212f69dfdb39ab3673170fcc7445924c76fe003cefd18247dd5d")
+       ("ghostel-openconsole-x86_64-windows-arm64.exe"
         . "29cb3a9471c5b13bfb3ac812043e496199ba776ced1c5e14d30cb1234433a437")))
     "SHA-256 of each ghostel release asset this configuration will take.")
 
