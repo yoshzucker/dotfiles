@@ -115,31 +115,11 @@
   ;; is the native `claude' and both sides speak the same path form.  Nothing
   ;; to arrange for that; it is only worth knowing when a path looks wrong.
 
-  ;; Only the CLI may talk to the server the package starts.  It listens on
-  ;; 127.0.0.1 with no token, so a page open in the browser can reach it: a
-  ;; WebSocket is not held back by the same-origin policy.  A new connection
-  ;; also replaces the old one, so such a page would drop Claude and stand in
-  ;; its place -- reading the selection and the open files, opening diffs.
-  ;;
-  ;; A browser names the page's origin when it opens a WebSocket, and the
-  ;; CLI, which is no browser, sends no Origin at all; so a connection
-  ;; carrying one is closed before the package sees it.  Said in the echo
-  ;; area, since a CLI that ever began to send one would find its
-  ;; connection refused, and this is where it would show.
-  ;;
-  ;; The function advised is the package's internal.  Should it be renamed,
-  ;; the advice would wait on a name nothing calls and the server stand open
-  ;; again, quietly; my-app-agent-test.el fails instead.
-  (defun my/claude-code-ide-refuse-browser-socket (orig session ws)
-    "Call ORIG with SESSION and WS, unless WS was opened by a web page."
-    (if-let* ((origin (websocket-origin ws)))
-        (progn
-          (message "claude-code-ide: refused a connection from %s" origin)
-          (websocket-close ws))
-      (funcall orig session ws)))
-
-  (advice-add 'claude-code-ide-mcp--on-open :around
-              #'my/claude-code-ide-refuse-browser-socket)
+  ;; Only the CLI may talk to the server the package starts, on 127.0.0.1,
+  ;; where every local program and every page open in a browser can reach
+  ;; it.  The package keeps the others out itself: a session writes a token
+  ;; into its lockfile for the CLI to send back, and a handshake without it,
+  ;; or with the Origin a browser sends, is refused before it is a connection.
 
   ;; On Windows the command line that starts the CLI is quoted one way and
   ;; split another.  The package writes it as one string and then splits it
