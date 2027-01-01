@@ -3,16 +3,16 @@
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>local.lid-awake</string>
+  <string>local.awake</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/usr/local/libexec/lid-awake</string>
+    <string>/usr/local/libexec/awake</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
   <true/>
   <key>StandardErrorPath</key>
-  <string>/var/log/lid-awake.log</string>
+  <string>/var/log/awake.log</string>
 </dict>
 </plist>

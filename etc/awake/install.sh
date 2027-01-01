@@ -1,18 +1,18 @@
 #!/bin/sh
-# Build lid-awake and install it as a root LaunchDaemon.
+# Build awake and install it as a root LaunchDaemon.
 #   ./install.sh            build, install, (re)start
 #   ./install.sh uninstall  stop, remove, restore disablesleep 0
 #
-# Registered networks (/usr/local/etc/lid-awake/networks) are kept by
+# Registered networks (/usr/local/etc/awake/networks) are kept by
 # uninstall, since registering one again means going back to it.
 #
 # The binary is copied (not linked) to a root-owned path: a LaunchDaemon that
 # runs a user-writable file would let any process of that user run code as root.
 set -eu
 
-label=local.lid-awake
-bin=/usr/local/libexec/lid-awake
-link=/usr/local/bin/lid-awake
+label=local.awake
+bin=/usr/local/libexec/awake
+link=/usr/local/bin/awake
 plist=/Library/LaunchDaemons/$label.plist
 here=$(cd "$(dirname "$0")" && pwd)
 
@@ -35,20 +35,20 @@ case "${1:-install}" in
   install)
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
-    swiftc -O -o "$tmp/lid-awake" "$here/lid-awake.swift"
+    swiftc -O -o "$tmp/awake" "$here/awake.swift"
     stop
     sudo install -d -o root -g wheel -m 755 /usr/local/libexec
-    sudo install -o root -g wheel -m 755 "$tmp/lid-awake" "$bin"
+    sudo install -o root -g wheel -m 755 "$tmp/awake" "$bin"
     sudo install -d -o root -g wheel -m 755 /usr/local/bin
     sudo ln -sf "$bin" "$link"
     sudo install -o root -g wheel -m 644 "$here/$label.plist" "$plist"
     sudo launchctl bootstrap system "$plist"
-    echo "installed; log: /var/log/lid-awake.log"
-    echo "register a network: sudo lid-awake add NAME; check: lid-awake status"
+    echo "installed; log: /var/log/awake.log"
+    echo "register a network: sudo awake add NAME; check: awake status"
     ;;
   uninstall)
     stop
-    sudo rm -f "$plist" "$bin" "$link" /var/run/lid-awake.state
+    sudo rm -f "$plist" "$bin" "$link" /var/run/awake.state
     sudo pmset -a disablesleep 0
     echo "uninstalled"
     ;;

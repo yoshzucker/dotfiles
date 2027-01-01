@@ -1,4 +1,4 @@
-// lid-awake: keep a MacBook from sleeping while it is on AC power, or on
+// awake: keep a MacBook from sleeping while it is on AC power, or on
 // battery with enough charge on a registered Wi-Fi network.
 //
 // Power, network and charge decide whether to keep it awake; the lid never does:
@@ -11,6 +11,14 @@
 //   on battery at minBattery% or more, on a registered network, and for
 //   graceSeconds after leaving one, so that a brief drop does not sleep it
 //
+// By hand, without sudo (the daemon listens for Darwin notifications, and all
+// they can do is let the Mac sleep or go back to the rules root set up):
+//   awake sleep  sleep now; the rules return at the next full wake, when the
+//                display comes on, and not at a dark wake the Mac makes alone
+//   awake off    allow sleep as if the daemon were not there
+//   awake on     back to the rules
+// Every boot starts with the rules: off lasts until awake on or a restart.
+//
 // A network is known by the MAC address of the router the Wi-Fi interface
 // uses: macOS hides the SSID from a process without Location access, and a
 // router's address does not follow a network that only copies the name.
@@ -19,23 +27,29 @@
 // status and add use the router the daemon last wrote to its state file.
 //
 // Usage:
-//   lid-awake                      run as the daemon (root)
-//   lid-awake status               show each condition and the decision
-//   lid-awake list                 list the registered networks
-//   sudo lid-awake add NAME        register the network the Wi-Fi is on now
-//   sudo lid-awake remove NAME     forget a registered network
-//   lid-awake --help               show how to use it
+//   awake                      run as the daemon (root)
+//   awake status               show each condition and the decision
+//   awake list                 list the registered networks
+//   sudo awake add NAME        register the network the Wi-Fi is on now
+//   sudo awake remove NAME     forget a registered network
+//   awake sleep | off | on     see above
+//   awake --help               show how to use it
 
 import CoreWLAN
 import Foundation
 import IOKit
 import IOKit.ps
+import IOKit.pwr_mgt
 import SystemConfiguration
+import notify
 
 let minBattery = 30
 let graceSeconds: UInt64 = 60
-let networksPath = "/usr/local/etc/lid-awake/networks"
-let statePath = "/var/run/lid-awake.state"
+let networksPath = "/usr/local/etc/awake/networks"
+let statePath = "/var/run/awake.state"
+let sleepNotification = "local.awake.sleep"
+let offNotification = "local.awake.off"
+let onNotification = "local.awake.on"
 
 // MARK: - Commands
 
@@ -46,12 +60,12 @@ let timestamp: ISO8601DateFormatter = {
 }()
 
 func log(_ message: String) {
-    let line = "\(timestamp.string(from: Date())) lid-awake: \(message)\n"
+    let line = "\(timestamp.string(from: Date())) awake: \(message)\n"
     FileHandle.standardError.write(line.data(using: .utf8)!)
 }
 
 func fail(_ message: String) -> Never {
-    FileHandle.standardError.write("lid-awake: \(message)\n".data(using: .utf8)!)
+    FileHandle.standardError.write("awake: \(message)\n".data(using: .utf8)!)
     exit(1)
 }
 
@@ -117,6 +131,18 @@ func rootDomainBool(_ key: String) -> Bool {
 }
 
 func lidClosed() -> Bool { rootDomainBool("AppleClamshellState") }
+
+/// A full wake has the display; a dark wake, made for maintenance while the
+/// Mac stays asleep to the user, has only the CPU and the network.
+func displayAwake() -> Bool {
+    let kIOPMSystemCapabilityGraphics = 0x2
+    let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+    guard service != 0 else { return true }
+    defer { IOObjectRelease(service) }
+    let value = IORegistryEntryCreateCFProperty(service, "System Capabilities" as CFString,
+                                                kCFAllocatorDefault, 0)?.takeRetainedValue()
+    return ((value as? Int) ?? kIOPMSystemCapabilityGraphics) & kIOPMSystemCapabilityGraphics != 0
+}
 func sleepDisabled() -> Bool { rootDomainBool("SleepDisabled") }
 
 // MARK: - Network
@@ -213,7 +239,19 @@ struct Decision {
     let graceLeft: UInt64?
 }
 
-func decide(_ c: Conditions, lastOnNetwork: UInt64?) -> Decision {
+/// What was asked by hand, which comes before the rules.
+struct Control {
+    var off = false
+    var sleepAsked = false
+}
+
+func decide(_ c: Conditions, lastOnNetwork: UInt64?, control: Control = Control()) -> Decision {
+    if control.sleepAsked {
+        return Decision(keep: false, reason: "asked to sleep, until the next full wake", graceLeft: nil)
+    }
+    if control.off {
+        return Decision(keep: false, reason: "turned off (awake on turns it back on)", graceLeft: nil)
+    }
     if c.ac {
         return Decision(keep: true, reason: "AC power", graceLeft: nil)
     }
@@ -241,6 +279,7 @@ struct State: Codable {
     let keep: Bool
     let reason: String
     let router: String?
+    let off: Bool
 }
 
 func writeState(_ state: State) {
@@ -256,18 +295,31 @@ func readState() -> State? {
 // MARK: - Daemon
 
 var lastOnNetwork: UInt64?
-var lastKeep: Bool?
+var lastReason: String?
 var graceTimer: DispatchWorkItem?
 var networkDebounce: DispatchWorkItem?
+var control = Control()
+/// Set when the Mac goes to sleep after awake sleep, so that the display
+/// still on before that sleep does not end the request.
+var sleptSinceAsked = false
 
 func apply() {
+    if control.sleepAsked && sleptSinceAsked && displayAwake() {
+        log("full wake: back to the rules")
+        control.sleepAsked = false
+        sleptSinceAsked = false
+    }
     let c = Conditions.read()
     if c.network != nil { lastOnNetwork = now() }
-    let d = decide(c, lastOnNetwork: lastOnNetwork)
+    let d = decide(c, lastOnNetwork: lastOnNetwork, control: control)
 
-    if d.keep != lastKeep {
+    // The reason names the charge, which changes every percent; log when
+    // the decision or what it rests on changes.
+    let reasonKind = d.reason.replacingOccurrences(of: "[0-9]+%|[0-9]+s", with: "",
+                                                   options: .regularExpression)
+    if reasonKind != lastReason {
         log("\(d.keep ? "keeping awake" : "allowing sleep"): \(d.reason)")
-        lastKeep = d.keep
+        lastReason = reasonKind
     }
     if d.keep != sleepDisabled() {
         pmset(["-a", "disablesleep", d.keep ? "1" : "0"])
@@ -286,7 +338,57 @@ func apply() {
     }
 
     writeState(State(time: timestamp.string(from: Date()), keep: d.keep, reason: d.reason,
-                     router: c.routerMAC))
+                     router: c.routerMAC, off: control.off))
+}
+
+func askedToSleep() {
+    log("asked to sleep")
+    control.sleepAsked = true
+    sleptSinceAsked = false
+    apply()
+    pmset(["sleepnow"])
+}
+
+func setOff(_ off: Bool) {
+    guard control.off != off else { return }
+    log(off ? "turned off" : "turned on")
+    control.off = off
+    apply()
+}
+
+// iokit_common_msg() values from IOKit/IOMessage.h, a macro Swift cannot import.
+let kIOMessageCanSystemSleep: UInt32 = 0xE000_0270
+let kIOMessageSystemWillSleep: UInt32 = 0xE000_0280
+let kIOMessageSystemHasPoweredOn: UInt32 = 0xE000_0300
+var rootPort: io_connect_t = 0
+
+/// Sleep must be acknowledged, or the system waits 30 seconds for this
+/// process before it sleeps.
+func subscribeToSleepAndWake() {
+    var port: IONotificationPortRef?
+    var notifier: io_object_t = 0
+    rootPort = IORegisterForSystemPower(nil, &port, { _, _, message, argument in
+        switch message {
+        case kIOMessageCanSystemSleep:
+            IOAllowPowerChange(rootPort, Int(bitPattern: argument))
+        case kIOMessageSystemWillSleep:
+            if control.sleepAsked { sleptSinceAsked = true }
+            IOAllowPowerChange(rootPort, Int(bitPattern: argument))
+        case kIOMessageSystemHasPoweredOn:
+            DispatchQueue.main.async { apply() }
+        default:
+            break
+        }
+    }, &notifier)
+    guard rootPort != 0, let port else { fail("cannot subscribe to sleep and wake") }
+    CFRunLoopAddSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(port).takeUnretainedValue(),
+                       .defaultMode)
+}
+
+func listen(_ name: String, _ handler: @escaping () -> Void) {
+    var token: Int32 = 0
+    let status = notify_register_dispatch(name, &token, .main) { _ in handler() }
+    if status != NOTIFY_STATUS_OK { fail("cannot listen for \(name)") }
 }
 
 /// Network changes come in bursts, and the router's address reaches the ARP
@@ -320,14 +422,20 @@ func runDaemon() -> Never {
     else { fail("cannot subscribe to power-source notifications") }
     CFRunLoopAddSource(CFRunLoopGetMain(), power, .defaultMode)
 
-    guard let store = SCDynamicStoreCreate(nil, "lid-awake" as CFString,
+    guard let store = SCDynamicStoreCreate(nil, "awake" as CFString,
                                            { _, _, _ in applyAfterNetworkSettles() }, nil)
     else { fail("cannot subscribe to network notifications") }
     let patterns = ["State:/Network/Interface/.*/IPv4", "State:/Network/Interface/.*/Link"]
     SCDynamicStoreSetNotificationKeys(store, nil, patterns as CFArray)
     CFRunLoopAddSource(CFRunLoopGetMain(), SCDynamicStoreCreateRunLoopSource(nil, store, 0), .defaultMode)
 
-    // A router that did not answer at the change is asked again.
+    subscribeToSleepAndWake()
+    listen(sleepNotification) { askedToSleep() }
+    listen(offNotification) { setOff(true) }
+    listen(onNotification) { setOff(false) }
+
+    // A router that did not answer at the change is asked again, and a dark
+    // wake that turns into a full one is noticed.
     let retry = Timer(timeInterval: 30, repeats: true) { _ in apply() }
     RunLoop.main.add(retry, forMode: .default)
 
@@ -360,7 +468,32 @@ func status() {
     } else {
         print("wi-fi:    no router")
     }
+    print("mode:     \(state.off ? "off (awake on turns it back on)" : "on")")
     print("daemon:   \(state.keep ? "keep" : "allow"): \(state.reason) (at \(state.time))")
+}
+
+func post(_ notification: String) {
+    guard readState() != nil else { fail("the daemon is not running; see install.sh") }
+    if notify_post(notification) != NOTIFY_STATUS_OK { fail("cannot notify the daemon") }
+}
+
+func sleepNow() {
+    post(sleepNotification)
+    print("sleeping; the rules return when the display next comes on")
+}
+
+/// Waits for the daemon to write the new mode, so that what is printed is
+/// what the daemon did.
+func turn(off: Bool) {
+    post(off ? offNotification : onNotification)
+    for _ in 0..<50 {
+        if let state = readState(), state.off == off {
+            print(off ? "off: sleep is allowed until awake on or a restart" : "on: \(state.reason)")
+            return
+        }
+        usleep(100_000)
+    }
+    fail("the daemon did not answer; see /var/log/awake.log")
 }
 
 func list() {
@@ -396,24 +529,27 @@ func remove(_ name: String) {
 }
 
 let usage = """
-    usage: lid-awake [status | list | add NAME | remove NAME | --help]
+    usage: awake [status | list | add NAME | remove NAME | sleep | off | on | --help]
 
     Keeps this Mac from sleeping, lid open or closed, while it is:
       - on AC power, or
       - on battery at \(minBattery)% or more, on a registered Wi-Fi network,
         and for \(graceSeconds) seconds after leaving one.
     Otherwise sleep is allowed; with the lid closed it sleeps at once.
+    Every boot starts with these rules.
 
     A network is known by its router's MAC address, not its name.
 
     commands:
-      status             show each condition and the daemon's decision
-      list               list the registered networks
-      sudo lid-awake add NAME
-                         register the Wi-Fi network the Mac is on now
-      sudo lid-awake remove NAME
-                         forget a registered network
-      --help, -h, help   show this help
+      status                  show each condition and the daemon's decision
+      list                    list the registered networks
+      sudo awake add NAME     register the Wi-Fi network the Mac is on now
+      sudo awake remove NAME  forget a registered network
+      sleep                   sleep now; the rules return when the display
+                              next comes on
+      off                     allow sleep as usual, until awake on or a restart
+      on                      back to the rules
+      --help, -h, help        show this help
 
     A change of registration takes effect within 30 seconds.
     With no command it runs as the daemon; install.sh sets that up.
@@ -421,7 +557,7 @@ let usage = """
     files:
       \(networksPath)  registered networks
       \(statePath)           the daemon's last decision
-      /var/log/lid-awake.log             log
+      /var/log/awake.log             log
 
     """
 
@@ -433,6 +569,9 @@ case "status": status()
 case "list": list()
 case "add" where !name.isEmpty: add(name)
 case "remove" where !name.isEmpty: remove(name)
+case "sleep": sleepNow()
+case "off": turn(off: true)
+case "on": turn(off: false)
 case "--help", "-h", "help": print(usage, terminator: "")
 default:
     FileHandle.standardError.write(usage.data(using: .utf8)!)
