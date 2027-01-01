@@ -299,15 +299,19 @@ var lastReason: String?
 var graceTimer: DispatchWorkItem?
 var networkDebounce: DispatchWorkItem?
 var control = Control()
-/// Set when the Mac goes to sleep after awake sleep, so that the display
-/// still on before that sleep does not end the request.
+/// After awake sleep the display still counts as on until the Mac is asleep,
+/// and going to sleep changes the network, which applies the rules again.
+/// So the request ends only once the Mac has gone to sleep, woken, and woken
+/// with the display.
 var sleptSinceAsked = false
+var wokeSinceSleep = false
 
 func apply() {
-    if control.sleepAsked && sleptSinceAsked && displayAwake() {
+    if control.sleepAsked && sleptSinceAsked && wokeSinceSleep && displayAwake() {
         log("full wake: back to the rules")
         control.sleepAsked = false
         sleptSinceAsked = false
+        wokeSinceSleep = false
     }
     let c = Conditions.read()
     if c.network != nil { lastOnNetwork = now() }
@@ -345,6 +349,7 @@ func askedToSleep() {
     log("asked to sleep")
     control.sleepAsked = true
     sleptSinceAsked = false
+    wokeSinceSleep = false
     apply()
     pmset(["sleepnow"])
 }
@@ -372,9 +377,13 @@ func subscribeToSleepAndWake() {
         case kIOMessageCanSystemSleep:
             IOAllowPowerChange(rootPort, Int(bitPattern: argument))
         case kIOMessageSystemWillSleep:
-            if control.sleepAsked { sleptSinceAsked = true }
+            if control.sleepAsked {
+                sleptSinceAsked = true
+                wokeSinceSleep = false
+            }
             IOAllowPowerChange(rootPort, Int(bitPattern: argument))
         case kIOMessageSystemHasPoweredOn:
+            if sleptSinceAsked { wokeSinceSleep = true }
             DispatchQueue.main.async { apply() }
         default:
             break
